@@ -102,9 +102,7 @@ function applySlotPreset(){
   };
   const p=presets[slotPreset.value];
   if(!p)return;
-  timezone.value=p.tz; availableSlotsWeekday.value=p.wd.join('
-'); availableSlotsWeekend.value=p.we.join('
-');
+  timezone.value=p.tz; availableSlotsWeekday.value=p.wd.join('\n'); availableSlotsWeekend.value=p.we.join('\n');
 }
 
 async function saveSlots(){

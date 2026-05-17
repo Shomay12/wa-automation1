@@ -322,3 +322,36 @@ GET /api/flows
 Google Sheets will show table headers automatically and refresh the data periodically. No Google Cloud setup, no OAuth, no Apps Script.
 
 > Note: Google controls `IMPORTDATA` refresh timing. It is simple and automatic, but not instant real-time.
+
+## Bookings / Appointments table
+
+When a professional conversation flow completes, the app creates a clean booking record.
+
+Dashboard:
+
+```text
+Bookings → view/confirm/cancel/export bookings
+```
+
+Examples that create records:
+
+- `book hotel`
+- `book table`
+- `appointment`
+- `demo`
+- `site visit`
+- `order`
+
+API:
+
+```http
+GET /api/bookings
+PUT /api/bookings/:id
+GET /api/bookings.csv
+```
+
+Google Sheets Easy Link also includes a bookings formula:
+
+```text
+=IMPORTDATA("https://your-app.com/sheets/bookings.csv?token=YOUR_TOKEN")
+```

@@ -614,6 +614,27 @@ app.post('/api/followups', requireAuth, (req, res) => {
   } catch (e) { res.status(400).json({ ok: false, error: e.message }); }
 });
 
+
+app.post('/api/quick-setup', requireAuth, (req, res) => {
+  const db = readDb();
+  const businessType = req.body.businessType || 'freelancer';
+  const preset = BUSINESS_PRESETS[businessType] || BUSINESS_PRESETS.freelancer;
+  db.settings = {
+    ...(db.settings || {}),
+    botName: req.body.botName || db.settings?.botName || 'Assistant Bot',
+    businessName: req.body.businessName || db.settings?.businessName || BUSINESS_NAME,
+    introText: req.body.introText || 'Hi, welcome to {{botName}}.',
+    botIntroEnabled: true,
+    tone: 'professional'
+  };
+  db.automations = [...preset.automations];
+  db.templates = [...preset.templates];
+  db.settings.businessType = businessType;
+  db.settings.businessTypeName = preset.name;
+  writeDb(db);
+  res.json({ ok: true, message: 'Quick setup applied', settings: db.settings, preset: preset.name });
+});
+
 app.get('/api/settings', requireAuth, (req, res) => res.json({ ok: true, settings: readDb().settings || {} }));
 app.put('/api/settings', requireAuth, (req, res) => {
   const db = readDb();

@@ -306,9 +306,11 @@ function todaySlots(settings) {
   const weekend = Array.isArray(settings?.availableSlotsWeekend) ? settings.availableSlotsWeekend : [];
   const weekday = Array.isArray(settings?.availableSlotsWeekday) ? settings.availableSlotsWeekday : [];
   const fallback = Array.isArray(settings?.availableSlots) ? settings.availableSlots : [];
+  const hardDefault = ['10:00 AM','11:00 AM','12:00 PM','2:00 PM','4:00 PM','6:00 PM'];
   if (isWeekend && weekend.length) return weekend;
   if (!isWeekend && weekday.length) return weekday;
-  return fallback;
+  if (fallback.length) return fallback;
+  return hardDefault;
 }
 
 
@@ -340,7 +342,7 @@ async function handleConversationFlow(jid, text) {
       }
       if (!matched) {
         const numbered = slots.map((s,i)=>`${i+1}) ${s}`).join(', ');
-        await sendText(jid, `Please choose an available time slot: ${numbered}`);
+        await sendText(jid, `Please choose an available time slot from these options: ${numbered}`);
         return true;
       }
       active.answers[step.key] = matched;
@@ -369,7 +371,14 @@ async function handleConversationFlow(jid, text) {
     active.stepIndex += 1;
     if (active.stepIndex < flow.steps.length) {
       db.conversations[jid] = active; writeDb(db);
-      await sendText(jid, renderTemplate(flow.steps[active.stepIndex].question, active.answers));
+      const nextStep = flow.steps[active.stepIndex];
+      let q = renderTemplate(nextStep.question, active.answers);
+      if (nextStep.key === 'time' && db2.settings?.slotsEnabled) {
+        const slots = todaySlots(db2.settings || {});
+        q += '\nAvailable slots: ' + slots.map((x,i)=>`${i+1}) ${x}`).join(', ');
+        q += '\nReply with slot number or exact time.';
+      }
+      await sendText(jid, q);
       return true;
     }
     delete db.conversations[jid];

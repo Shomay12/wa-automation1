@@ -257,6 +257,13 @@ function fillTemplate(text, data = {}) {
 async function handleConversationFlow(jid, text) {
   const db = readDb();
   const active = db.conversations[jid];
+  const switchFlow = detectFlow(text);
+  if (active && switchFlow && switchFlow !== active.flowId) {
+    db.conversations[jid] = { flowId: switchFlow, stepIndex: 0, answers: {}, startedAt: now() };
+    writeDb(db);
+    await sendText(jid, applyBotIntro(CONVERSATION_FLOWS[switchFlow].steps[0].question));
+    return true;
+  }
   if (active && CONVERSATION_FLOWS[active.flowId]) {
     const flow = CONVERSATION_FLOWS[active.flowId];
     const step = flow.steps[active.stepIndex];
@@ -453,9 +460,31 @@ let lastError = null;
 let startedAt = now();
 let reconnectTimer = null;
 
+const processedMessageIds = new Set();
+const lastReplyByJid = new Map();
+function shouldSkipDuplicateMessage(msgId) {
+  if (!msgId) return false;
+  if (processedMessageIds.has(msgId)) return true;
+  processedMessageIds.add(msgId);
+  if (processedMessageIds.size > 5000) {
+    const arr = Array.from(processedMessageIds).slice(-2500);
+    processedMessageIds.clear();
+    arr.forEach(x => processedMessageIds.add(x));
+  }
+  return false;
+}
+function canReplyNow(jid, minGapMs = 1200) {
+  const last = lastReplyByJid.get(jid) || 0;
+  if (Date.now() - last < minGapMs) return false;
+  lastReplyByJid.set(jid, Date.now());
+  return true;
+}
+
+
 async function sendText(to, message) {
   if (!sock || connection !== 'open') throw new Error('WhatsApp is not connected. Scan QR first.');
   const target = normalizeJid(to);
+  if (!canReplyNow(target)) return { to: target, id: 'throttled' };
   const result = await sock.sendMessage(target, { text: message });
   upsertContact(target, { lastMessage: message, lastDirection: 'outbound' });
   addMessage({ id: result?.key?.id, jid: target, phone: cleanPhone(target), fromMe: true, text: message, type: 'text' });
@@ -472,7 +501,7 @@ async function runAutomations(jid, text, previousContact = null) {
     if (rule.type === 'fallback') { fallback = rule; continue; }
     if (rule.type === 'welcome' && !contact.welcomedAt) {
       await sendText(jid, applyBotIntro(rule.message + '\n\n' + mainMenuText(), contact));
-      upsertContact(jid, { welcomedAt: now() });
+      upsertContact(jid, { welcomedAt: now(), menuShownAt: now() });
       return;
     }
     if (rule.type === 'greeting') {
@@ -490,8 +519,11 @@ async function runAutomations(jid, text, previousContact = null) {
     }
   }
   if (fallback) {
-    await sendText(jid, applyBotIntro(mainMenuText(), contact));
-    upsertContact(jid, { lastAutoReplyAt: now() });
+    const recentlyMenu = contact?.menuShownAt && (Date.now() - new Date(contact.menuShownAt).getTime() < 5*60*1000);
+    if (!recentlyMenu) {
+      await sendText(jid, applyBotIntro(mainMenuText(), contact));
+      upsertContact(jid, { lastAutoReplyAt: now(), menuShownAt: now() });
+    }
   }
 }
 
@@ -531,11 +563,15 @@ async function startWhatsApp() {
       const text = extractText(m);
       if (!remoteJid || shouldIgnoreJid(remoteJid) || !text) continue;
       const fromMe = !!m.key?.fromMe;
+      if (shouldSkipDuplicateMessage(m.key?.id)) continue;
       const existingContact = readDb().contacts[remoteJid] || {};
       upsertContact(remoteJid, { lastMessage: text, lastDirection: fromMe ? 'outbound' : 'inbound', lastInboundAt: fromMe ? existingContact.lastInboundAt : now() });
       const savedMsg = { id: m.key?.id, jid: remoteJid, phone: cleanPhone(remoteJid), fromMe, text, type: 'text' };
       addMessage(savedMsg);
       if (!fromMe) {
+        const normalized = normalizeText(text);
+        const allowedShort = isGreeting(normalized) || ['book','appointment','demo','property','support','order'].includes(normalized);
+        if (normalized.length < 2 && !allowedShort) continue;
         handleConversationFlow(remoteJid, text).then(handled => {
           if (!handled) return runAutomations(remoteJid, text, existingContact);
         }).catch(err => { lastError = err.stack || err.message; console.error('[AUTO_REPLY_ERROR]', err); });

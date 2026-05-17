@@ -1,0 +1,208 @@
+require('dotenv').config();
+
+const express = require('express');
+const cors = require('cors');
+const fs = require('fs');
+const path = require('path');
+const P = require('pino');
+const QRCode = require('qrcode');
+const {
+  default: makeWASocket,
+  DisconnectReason,
+  useMultiFileAuthState,
+  fetchLatestBaileysVersion,
+} = require('@whiskeysockets/baileys');
+
+const app = express();
+const PORT = process.env.PORT || 3000;
+const API_KEY = process.env.API_KEY || 'change-this-long-random-key';
+const APP_NAME = process.env.APP_NAME || 'Forge WhatsApp CRM';
+const BUSINESS_NAME = process.env.BUSINESS_NAME || 'Your Business';
+const WELCOME_MESSAGE = process.env.WELCOME_MESSAGE || 'Hi! Thanks for messaging us. How can we help you today?';
+
+const DATA_DIR = path.join(process.cwd(), 'data');
+const AUTH_DIR = path.join(DATA_DIR, 'auth');
+const DB_FILE = path.join(DATA_DIR, 'crm.json');
+fs.mkdirSync(DATA_DIR, { recursive: true });
+fs.mkdirSync(AUTH_DIR, { recursive: true });
+
+const defaultDb = () => ({
+  contacts: {},
+  messages: [],
+  automations: [
+    { id: 'welcome', type: 'welcome', enabled: true, message: WELCOME_MESSAGE },
+    { id: 'pricing', type: 'keyword', enabled: true, keyword: 'price', message: 'Please share your requirement and our team will send pricing shortly.' },
+    { id: 'demo', type: 'keyword', enabled: true, keyword: 'demo', message: 'Sure — please share your preferred time for a demo.' }
+  ],
+  settings: { appName: APP_NAME, businessName: BUSINESS_NAME }
+});
+
+function readDb() {
+  try { return { ...defaultDb(), ...JSON.parse(fs.readFileSync(DB_FILE, 'utf8')) }; }
+  catch (_) { const db = defaultDb(); writeDb(db); return db; }
+}
+function writeDb(db) { fs.writeFileSync(DB_FILE, JSON.stringify(db, null, 2)); }
+function now() { return new Date().toISOString(); }
+function normalizeJid(input) {
+  const raw = String(input || '').trim();
+  if (raw.includes('@')) return raw;
+  const digits = raw.replace(/\D/g, '');
+  if (!digits) throw new Error('Valid WhatsApp number is required');
+  return `${digits}@s.whatsapp.net`;
+}
+function cleanPhone(jid) { return String(jid || '').replace('@s.whatsapp.net', '').replace('@g.us', ''); }
+function requireAuth(req, res, next) {
+  const supplied = req.headers['x-api-key'] || String(req.headers.authorization || '').replace(/^Bearer\s+/i, '');
+  if (supplied === API_KEY) return next();
+  return res.status(401).json({ ok: false, error: 'Unauthorized' });
+}
+function upsertContact(jid, patch = {}) {
+  const db = readDb();
+  const existing = db.contacts[jid] || { jid, phone: cleanPhone(jid), status: 'new', tags: [], createdAt: now() };
+  db.contacts[jid] = { ...existing, ...patch, updatedAt: now() };
+  writeDb(db);
+  return db.contacts[jid];
+}
+function addMessage(message) {
+  const db = readDb();
+  db.messages.unshift({ ...message, timestamp: message.timestamp || now() });
+  db.messages = db.messages.slice(0, 1000);
+  writeDb(db);
+}
+function sleep(ms) { return new Promise(resolve => setTimeout(resolve, ms)); }
+
+let sock = null;
+let connection = 'starting';
+let qrRaw = null;
+let qrDataUrl = null;
+let lastError = null;
+let startedAt = now();
+let reconnectTimer = null;
+
+async function sendText(to, message) {
+  if (!sock || connection !== 'open') throw new Error('WhatsApp is not connected. Scan QR first.');
+  const target = normalizeJid(to);
+  const result = await sock.sendMessage(target, { text: message });
+  upsertContact(target, { lastMessage: message, lastDirection: 'outbound' });
+  addMessage({ id: result?.key?.id, jid: target, phone: cleanPhone(target), fromMe: true, text: message, type: 'text' });
+  return { to: target, id: result?.key?.id };
+}
+
+async function runAutomations(jid, text) {
+  const db = readDb();
+  const contact = db.contacts[jid] || {};
+  const lower = text.toLowerCase();
+
+  for (const rule of db.automations.filter(r => r.enabled)) {
+    if (rule.type === 'welcome' && !contact.welcomedAt && !contact.lastDirection) {
+      await sendText(jid, rule.message);
+      upsertContact(jid, { welcomedAt: now() });
+      return;
+    }
+    if (rule.type === 'keyword' && rule.keyword && lower.includes(String(rule.keyword).toLowerCase())) {
+      await sendText(jid, rule.message);
+      return;
+    }
+  }
+}
+
+async function startWhatsApp() {
+  clearTimeout(reconnectTimer);
+  connection = 'starting';
+  const { state, saveCreds } = await useMultiFileAuthState(AUTH_DIR);
+  const { version } = await fetchLatestBaileysVersion();
+
+  sock = makeWASocket({
+    version,
+    auth: state,
+    printQRInTerminal: false,
+    browser: [APP_NAME, 'Chrome', '1.0.0'],
+    logger: P({ level: process.env.LOG_LEVEL || 'silent' })
+  });
+
+  sock.ev.on('creds.update', saveCreds);
+  sock.ev.on('connection.update', async ({ connection: state, lastDisconnect, qr }) => {
+    if (qr) {
+      qrRaw = qr;
+      qrDataUrl = await QRCode.toDataURL(qr, { width: 460, margin: 2, errorCorrectionLevel: 'M' });
+      connection = 'qr';
+    }
+    if (state) connection = state;
+    if (state === 'open') { qrRaw = null; qrDataUrl = null; lastError = null; }
+    if (state === 'close') {
+      const code = lastDisconnect?.error?.output?.statusCode;
+      lastError = lastDisconnect?.error?.message || String(lastDisconnect?.error || 'Disconnected');
+      if (code !== DisconnectReason.loggedOut) reconnectTimer = setTimeout(() => startWhatsApp().catch(console.error), 3000);
+    }
+  });
+
+  sock.ev.on('messages.upsert', async ({ messages }) => {
+    for (const m of messages || []) {
+      const remoteJid = m.key?.remoteJid;
+      const text = m.message?.conversation || m.message?.extendedTextMessage?.text || m.message?.imageMessage?.caption || '';
+      if (!remoteJid || !text) continue;
+      const fromMe = !!m.key?.fromMe;
+      upsertContact(remoteJid, { lastMessage: text, lastDirection: fromMe ? 'outbound' : 'inbound' });
+      addMessage({ id: m.key?.id, jid: remoteJid, phone: cleanPhone(remoteJid), fromMe, text, type: 'text' });
+      if (!fromMe) runAutomations(remoteJid, text).catch(err => { lastError = err.message; });
+    }
+  });
+}
+
+app.use(cors());
+app.use(express.json({ limit: '15mb' }));
+app.use(express.urlencoded({ extended: true }));
+app.use(express.static(path.join(__dirname, '..', 'public')));
+
+app.get('/health', (req, res) => res.json({ ok: true, app: APP_NAME, connection, startedAt, timestamp: now() }));
+app.get('/api/status', requireAuth, (req, res) => res.json({ ok: true, connection, qrAvailable: !!qrDataUrl, lastError, startedAt }));
+app.get('/qr.png', (req, res) => {
+  if (!qrDataUrl) return res.status(404).json({ ok: false, error: 'QR not available', connection });
+  const img = Buffer.from(qrDataUrl.replace(/^data:image\/png;base64,/, ''), 'base64');
+  res.writeHead(200, { 'Content-Type': 'image/png', 'Content-Length': img.length });
+  res.end(img);
+});
+
+app.get('/api/messages', requireAuth, (req, res) => res.json({ ok: true, messages: readDb().messages }));
+app.get('/api/contacts', requireAuth, (req, res) => res.json({ ok: true, contacts: Object.values(readDb().contacts) }));
+app.post('/api/contacts', requireAuth, (req, res) => {
+  try {
+    const id = normalizeJid(req.body.jid || req.body.phone || req.body.to);
+    res.json({ ok: true, contact: upsertContact(id, req.body) });
+  } catch (e) { res.status(400).json({ ok: false, error: e.message }); }
+});
+app.delete('/api/contacts/:jid', requireAuth, (req, res) => {
+  const db = readDb();
+  delete db.contacts[normalizeJid(req.params.jid)];
+  writeDb(db);
+  res.json({ ok: true });
+});
+app.get('/api/automations', requireAuth, (req, res) => res.json({ ok: true, automations: readDb().automations }));
+app.put('/api/automations', requireAuth, (req, res) => {
+  const db = readDb();
+  db.automations = Array.isArray(req.body.automations) ? req.body.automations : db.automations;
+  writeDb(db);
+  res.json({ ok: true, automations: db.automations });
+});
+app.post('/api/send', requireAuth, async (req, res) => {
+  try { res.json({ ok: true, result: await sendText(req.body.to || req.body.phone || req.body.jid, req.body.message || req.body.text) }); }
+  catch (e) { res.status(409).json({ ok: false, error: e.message, connection }); }
+});
+app.post('/api/broadcast', requireAuth, async (req, res) => {
+  const recipients = Array.isArray(req.body.recipients) ? req.body.recipients : [];
+  const message = String(req.body.message || '').trim();
+  const delayMs = Math.max(Number(req.body.delayMs || 2500), 1500);
+  if (!recipients.length || !message) return res.status(400).json({ ok: false, error: 'recipients[] and message are required' });
+  const results = [];
+  for (const to of recipients) {
+    try { results.push({ to, ok: true, result: await sendText(to, message) }); }
+    catch (e) { results.push({ to, ok: false, error: e.message }); }
+    await sleep(delayMs);
+  }
+  res.json({ ok: true, results });
+});
+app.post('/api/reconnect', requireAuth, async (req, res) => { await startWhatsApp(); res.json({ ok: true }); });
+app.post('/api/logout', requireAuth, async (req, res) => { if (sock) await sock.logout(); res.json({ ok: true }); });
+
+app.listen(PORT, () => console.log(`${APP_NAME} running on port ${PORT}`));
+startWhatsApp().catch(err => { lastError = err.message; console.error(err); });

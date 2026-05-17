@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Forge WhatsApp CRM</title>
+  <style>
+    :root{--green:#128c7e;--dark:#111827;--muted:#6b7280;--bg:#f4f7f6;--card:#fff;--line:#e5e7eb}
+    *{box-sizing:border-box}body{margin:0;font-family:Inter,system-ui,Arial;background:var(--bg);color:var(--dark)}
+    header{background:linear-gradient(135deg,#075e54,#25d366);color:white;padding:28px 20px}.wrap{max-width:1120px;margin:auto}h1{margin:0;font-size:30px}p{color:var(--muted)}header p{color:#eafff7}.grid{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin:18px 0}.card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:18px;box-shadow:0 10px 25px #00000008}.full{grid-column:1/-1}input,textarea,select{width:100%;border:1px solid var(--line);border-radius:10px;padding:11px;margin:6px 0 12px;font:inherit}textarea{min-height:90px}button{border:0;background:var(--green);color:white;border-radius:10px;padding:11px 15px;font-weight:700;cursor:pointer}button.secondary{background:#111827}.pill{display:inline-block;padding:5px 10px;border-radius:999px;background:#eef2ff;margin:3px}.ok{color:var(--green)}.bad{color:#dc2626}pre{white-space:pre-wrap;background:#0b1020;color:#d1e7dd;padding:12px;border-radius:12px;max-height:340px;overflow:auto}.list{display:grid;gap:8px}.item{border:1px solid var(--line);border-radius:12px;padding:10px;background:#fff}@media(max-width:780px){.grid{grid-template-columns:1fr}}
+  </style>
+</head>
+<body>
+<header><div class="wrap"><h1>Forge WhatsApp CRM 🛠️</h1><p>Cheap WhatsApp automation backend for freelancers, tutors, service providers and small businesses.</p></div></header>
+<main class="wrap">
+  <section class="grid">
+    <div class="card"><h2>1. API Key</h2><p>Enter your API key to control this dashboard.</p><input id="apiKey" type="password" placeholder="API_KEY"><button onclick="saveKey()">Save Key</button></div>
+    <div class="card"><h2>2. WhatsApp Status</h2><h3 id="status">Loading...</h3><p id="statusHelp"></p><button onclick="loadAll()">Refresh</button> <button class="secondary" onclick="reconnect()">Reconnect</button><div id="qr"></div></div>
+    <div class="card"><h2>Send Message</h2><input id="sendTo" placeholder="Number with country code, e.g. 919876543210"><textarea id="sendText" placeholder="Message"></textarea><button onclick="sendMsg()">Send</button><pre id="sendOut"></pre></div>
+    <div class="card"><h2>Add / Update Lead</h2><input id="leadPhone" placeholder="Phone"><input id="leadName" placeholder="Name"><input id="leadTags" placeholder="Tags comma separated"><select id="leadStatus"><option>new</option><option>contacted</option><option>qualified</option><option>won</option><option>lost</option></select><textarea id="leadNotes" placeholder="Notes"></textarea><button onclick="saveLead()">Save Lead</button><pre id="leadOut"></pre></div>
+    <div class="card full"><h2>Contacts / Leads</h2><div id="contacts" class="list"></div></div>
+    <div class="card full"><h2>Recent Messages</h2><div id="messages" class="list"></div></div>
+  </section>
+</main>
+<script>
+const $ = id => document.getElementById(id); let key = localStorage.getItem('apiKey') || ''; $('apiKey').value = key;
+function headers(){return {'content-type':'application/json','x-api-key':key}} function saveKey(){key=$('apiKey').value.trim();localStorage.setItem('apiKey',key);loadAll()}
+async function api(path, opts={}){const r=await fetch(path,{...opts,headers:{...headers(),...(opts.headers||{})}});const j=await r.json().catch(()=>({ok:false,error:'Bad JSON'}));if(!r.ok) throw new Error(j.error||r.statusText);return j}
+async function loadStatus(){try{const s=await api('/api/status');$('status').textContent=s.connection;$('status').className=s.connection==='open'?'ok':'bad';$('statusHelp').textContent=s.connection==='open'?'Connected. You can send and receive messages.':'Scan QR if visible.';$('qr').innerHTML=s.qrAvailable?`<img src="/qr.png?t=${Date.now()}" style="width:100%;max-width:460px">`:''}catch(e){$('status').textContent='Need API key';$('status').className='bad'}}
+async function loadContacts(){try{const {contacts}=await api('/api/contacts');$('contacts').innerHTML=contacts.map(c=>`<div class="item"><b>${c.name||c.phone||c.jid}</b> <span class="pill">${c.status||'new'}</span><br><small>${c.jid}</small><p>${c.notes||''}</p>${(c.tags||[]).map(t=>`<span class="pill">${t}</span>`).join('')}</div>`).join('')||'<p>No contacts yet.</p>'}catch(e){$('contacts').innerHTML='<p>'+e.message+'</p>'}}
+async function loadMessages(){try{const {messages}=await api('/api/messages');$('messages').innerHTML=messages.slice(0,40).map(m=>`<div class="item"><b>${m.fromMe?'You':m.phone}</b>: ${m.text}<br><small>${m.timestamp}</small></div>`).join('')||'<p>No messages yet.</p>'}catch(e){$('messages').innerHTML='<p>'+e.message+'</p>'}}
+async function sendMsg(){try{$('sendOut').textContent='Sending...';$('sendOut').textContent=JSON.stringify(await api('/api/send',{method:'POST',body:JSON.stringify({to:$('sendTo').value,message:$('sendText').value})}),null,2);loadAll()}catch(e){$('sendOut').textContent=e.message}}
+async function saveLead(){try{const body={phone:$('leadPhone').value,name:$('leadName').value,status:$('leadStatus').value,tags:$('leadTags').value.split(',').map(x=>x.trim()).filter(Boolean),notes:$('leadNotes').value};$('leadOut').textContent=JSON.stringify(await api('/api/contacts',{method:'POST',body:JSON.stringify(body)}),null,2);loadContacts()}catch(e){$('leadOut').textContent=e.message}}
+async function reconnect(){await api('/api/reconnect',{method:'POST'});setTimeout(loadStatus,1500)} function loadAll(){loadStatus();loadContacts();loadMessages()} loadAll(); setInterval(loadStatus,5000);
+</script>
+</body>
+</html>

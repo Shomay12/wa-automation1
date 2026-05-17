@@ -6,7 +6,6 @@ const fs = require('fs');
 const path = require('path');
 const P = require('pino');
 const QRCode = require('qrcode');
-const { google } = require('googleapis');
 const {
   default: makeWASocket,
   DisconnectReason,
@@ -21,9 +20,6 @@ const APP_NAME = process.env.APP_NAME || 'WP Automation by Ritik';
 const BUSINESS_NAME = process.env.BUSINESS_NAME || 'Your Business';
 const WELCOME_MESSAGE = process.env.WELCOME_MESSAGE || 'Hi! Thanks for messaging us. How can we help you today?';
 const SHEET_TOKEN = process.env.SHEET_TOKEN || API_KEY;
-const GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID || '';
-const GOOGLE_CLIENT_SECRET = process.env.GOOGLE_CLIENT_SECRET || '';
-const GOOGLE_REDIRECT_URI = process.env.GOOGLE_REDIRECT_URI || '';
 
 const DATA_DIR = process.env.DATA_DIR || path.join(process.env.HOME || process.cwd(), '.wp-automation-by-ritik');
 const AUTH_DIR = path.join(DATA_DIR, 'auth');
@@ -275,7 +271,7 @@ const defaultDb = () => ({
   campaigns: [],
   tasks: [],
   conversations: {},
-  integrations: { googleSheetsWebhook: '', zapierWebhook: '', makeWebhook: '', googleOAuth: null },
+  integrations: { googleSheetsWebhook: '', zapierWebhook: '', makeWebhook: '' },
   automations: [
     { id: 'welcome', type: 'welcome', enabled: true, message: WELCOME_MESSAGE },
     { id: 'greeting', type: 'greeting', enabled: true, keywords: ['hi', 'hello', 'hey', 'hii', 'hlo', 'namaste'], message: WELCOME_MESSAGE },
@@ -360,57 +356,6 @@ function addMessage(message) {
   db.messages = db.messages.slice(0, 1000);
   writeDb(db);
   postWebhook(db.integrations?.googleSheetsWebhook || db.integrations?.zapierWebhook || db.integrations?.makeWebhook, { event: 'message.created', message: saved });
-}
-
-function googleOAuthClient(req) {
-  const host = typeof req.get === 'function' ? req.get('host') : '';
-  const redirect = GOOGLE_REDIRECT_URI || (host ? `${req.protocol || 'https'}://${host}/oauth/google/callback` : 'http://localhost/oauth/google/callback');
-  if (!GOOGLE_CLIENT_ID || !GOOGLE_CLIENT_SECRET) return null;
-  return new google.auth.OAuth2(GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, redirect);
-}
-function getGoogleAuthFromDb(req) {
-  const db = readDb();
-  const tokens = db.integrations?.googleOAuth?.tokens;
-  if (!tokens) return null;
-  const client = googleOAuthClient(req);
-  if (!client) return null;
-  client.setCredentials(tokens);
-  client.on('tokens', (newTokens) => {
-    const latest = readDb();
-    latest.integrations.googleOAuth.tokens = { ...latest.integrations.googleOAuth.tokens, ...newTokens };
-    writeDb(latest);
-  });
-  return client;
-}
-async function ensureSpreadsheet(req) {
-  const auth = getGoogleAuthFromDb(req);
-  if (!auth) throw new Error('Google Sheets is not connected');
-  const db = readDb();
-  if (db.integrations.googleOAuth.spreadsheetId) return db.integrations.googleOAuth.spreadsheetId;
-  const sheets = google.sheets({ version: 'v4', auth });
-  const created = await sheets.spreadsheets.create({ requestBody: { properties: { title: 'WP Automation by Ritik CRM' }, sheets: [{ properties: { title: 'Contacts' } }, { properties: { title: 'Messages' } }] } });
-  const spreadsheetId = created.data.spreadsheetId;
-  db.integrations.googleOAuth.spreadsheetId = spreadsheetId;
-  writeDb(db);
-  await sheets.spreadsheets.values.update({ spreadsheetId, range: 'Contacts!A1:J1', valueInputOption: 'RAW', requestBody: { values: [['phone','name','status','tags','source','value','nextFollowUpAt','notes','lastMessage','updatedAt']] } });
-  await sheets.spreadsheets.values.update({ spreadsheetId, range: 'Messages!A1:F1', valueInputOption: 'RAW', requestBody: { values: [['timestamp','phone','fromMe','text','type','id']] } });
-  return spreadsheetId;
-}
-async function syncContactToGoogleSheet(req, contact) {
-  try {
-    const auth = getGoogleAuthFromDb(req); if (!auth) return;
-    const spreadsheetId = await ensureSpreadsheet(req);
-    const sheets = google.sheets({ version: 'v4', auth });
-    await sheets.spreadsheets.values.append({ spreadsheetId, range: 'Contacts!A:J', valueInputOption: 'USER_ENTERED', requestBody: { values: [[contact.phone, contact.name || '', contact.status || '', (contact.tags || []).join(', '), contact.source || '', contact.value || '', contact.nextFollowUpAt || '', contact.notes || '', contact.lastMessage || '', contact.updatedAt || now()]] } });
-  } catch (e) { lastError = 'Google Sheets contact sync: ' + e.message; }
-}
-async function syncMessageToGoogleSheet(req, message) {
-  try {
-    const auth = getGoogleAuthFromDb(req); if (!auth) return;
-    const spreadsheetId = await ensureSpreadsheet(req);
-    const sheets = google.sheets({ version: 'v4', auth });
-    await sheets.spreadsheets.values.append({ spreadsheetId, range: 'Messages!A:F', valueInputOption: 'USER_ENTERED', requestBody: { values: [[message.timestamp || now(), message.phone || '', message.fromMe ? 'yes' : 'no', message.text || '', message.type || '', message.id || '']] } });
-  } catch (e) { lastError = 'Google Sheets message sync: ' + e.message; }
 }
 
 function sleep(ms) { return new Promise(resolve => setTimeout(resolve, ms)); }
@@ -527,7 +472,6 @@ async function startWhatsApp() {
       upsertContact(remoteJid, { lastMessage: text, lastDirection: fromMe ? 'outbound' : 'inbound', lastInboundAt: fromMe ? existingContact.lastInboundAt : now() });
       const savedMsg = { id: m.key?.id, jid: remoteJid, phone: cleanPhone(remoteJid), fromMe, text, type: 'text' };
       addMessage(savedMsg);
-      syncMessageToGoogleSheet({ protocol: 'https', get: () => '' }, savedMsg).catch(() => {});
       if (!fromMe) {
         handleConversationFlow(remoteJid, text).then(handled => {
           if (!handled) return runAutomations(remoteJid, text, existingContact);
@@ -552,49 +496,6 @@ app.get('/qr.png', (req, res) => {
 });
 
 
-
-app.get('/oauth/google/start', (req, res) => {
-  const supplied = req.query.key || req.headers['x-api-key'] || String(req.headers.authorization || '').replace(/^Bearer\s+/i, '');
-  if (supplied !== API_KEY) return res.status(401).send('Unauthorized. Open from dashboard after saving API key.');
-  const client = googleOAuthClient(req);
-  if (!client) return res.status(400).send('Missing GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET env variables');
-  const url = client.generateAuthUrl({
-    access_type: 'offline',
-    prompt: 'consent',
-    scope: ['https://www.googleapis.com/auth/spreadsheets']
-  });
-  res.redirect(url);
-});
-app.get('/oauth/google/callback', async (req, res) => {
-  try {
-    const client = googleOAuthClient(req);
-    if (!client) return res.status(400).send('Google OAuth not configured');
-    const { tokens } = await client.getToken(req.query.code);
-    const db = readDb();
-    db.integrations.googleOAuth = { connected: true, connectedAt: now(), tokens };
-    writeDb(db);
-    await ensureSpreadsheet(req);
-    res.send('<h1>Google Sheets connected ✅</h1><p>You can close this tab and return to WP Automation dashboard.</p><p><a href="/">Back to dashboard</a></p>');
-  } catch (e) { res.status(500).send('Google OAuth failed: ' + e.message); }
-});
-app.post('/api/google-sheets/sync-now', requireAuth, async (req, res) => {
-  try {
-    const spreadsheetId = await ensureSpreadsheet(req);
-    const db = readDb();
-    const sheets = google.sheets({ version: 'v4', auth: getGoogleAuthFromDb(req) });
-    const contacts = Object.values(db.contacts).map(c => [c.phone, c.name || '', c.status || '', (c.tags || []).join(', '), c.source || '', c.value || '', c.nextFollowUpAt || '', c.notes || '', c.lastMessage || '', c.updatedAt || now()]);
-    const messages = db.messages.map(m => [m.timestamp || now(), m.phone || '', m.fromMe ? 'yes' : 'no', m.text || '', m.type || '', m.id || '']);
-    await sheets.spreadsheets.values.clear({ spreadsheetId, range: 'Contacts!A2:J' });
-    await sheets.spreadsheets.values.clear({ spreadsheetId, range: 'Messages!A2:F' });
-    if (contacts.length) await sheets.spreadsheets.values.update({ spreadsheetId, range: 'Contacts!A2', valueInputOption: 'USER_ENTERED', requestBody: { values: contacts } });
-    if (messages.length) await sheets.spreadsheets.values.update({ spreadsheetId, range: 'Messages!A2', valueInputOption: 'USER_ENTERED', requestBody: { values: messages } });
-    res.json({ ok: true, spreadsheetId, url: `https://docs.google.com/spreadsheets/d/${spreadsheetId}` });
-  } catch (e) { res.status(500).json({ ok: false, error: e.message }); }
-});
-app.get('/api/google-sheets/status', requireAuth, (req, res) => {
-  const g = readDb().integrations?.googleOAuth;
-  res.json({ ok: true, configured: !!(GOOGLE_CLIENT_ID && GOOGLE_CLIENT_SECRET), connected: !!g?.connected, spreadsheetId: g?.spreadsheetId || null, url: g?.spreadsheetId ? `https://docs.google.com/spreadsheets/d/${g.spreadsheetId}` : null });
-});
 
 app.get('/sheets/contacts.csv', requireSheetToken, (req, res) => {
   const rows = Object.values(readDb().contacts);
@@ -642,7 +543,6 @@ app.post('/api/contacts', requireAuth, (req, res) => {
   try {
     const id = normalizeJid(req.body.jid || req.body.phone || req.body.to);
     const contact = upsertContact(id, req.body);
-    syncContactToGoogleSheet(req, contact).catch(() => {});
     res.json({ ok: true, contact });
   } catch (e) { res.status(400).json({ ok: false, error: e.message }); }
 });

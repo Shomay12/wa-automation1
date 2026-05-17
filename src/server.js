@@ -553,7 +553,9 @@ app.get('/qr.png', (req, res) => {
 
 
 
-app.get('/oauth/google/start', requireAuth, (req, res) => {
+app.get('/oauth/google/start', (req, res) => {
+  const supplied = req.query.key || req.headers['x-api-key'] || String(req.headers.authorization || '').replace(/^Bearer\s+/i, '');
+  if (supplied !== API_KEY) return res.status(401).send('Unauthorized. Open from dashboard after saving API key.');
   const client = googleOAuthClient(req);
   if (!client) return res.status(400).send('Missing GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET env variables');
   const url = client.generateAuthUrl({

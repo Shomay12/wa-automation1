@@ -305,10 +305,19 @@ async function handleConversationFlow(jid, text) {
     const db2 = readDb();
     if (step.key === 'time' && db2.settings?.slotsEnabled) {
       const slots = todaySlots(db2.settings || {});
-      const userNorm = normalizeSlot(text);
-      const matched = slots.find(s => normalizeSlot(s) === userNorm);
+      const t = normalizeText(text);
+      let matched = null;
+      if (/^\d+$/.test(t)) {
+        const idx = Math.max(1, parseInt(t,10)) - 1;
+        if (idx >= 0 && idx < slots.length) matched = slots[idx];
+      }
       if (!matched) {
-        await sendText(jid, `Please choose an available time slot: ${slotDisplayList(slots)}`);
+        const userNorm = normalizeSlot(text);
+        matched = slots.find(s => normalizeSlot(s) === userNorm) || null;
+      }
+      if (!matched) {
+        const numbered = slots.map((s,i)=>`${i+1}) ${s}`).join(', ');
+        await sendText(jid, `Please choose an available time slot: ${numbered}`);
         return true;
       }
       active.answers[step.key] = matched;

@@ -726,11 +726,32 @@ app.get('/api/bookings', requireAuth, (req, res) => {
   if (req.query.type) bookings = bookings.filter(b => String(b.type).toLowerCase().includes(String(req.query.type).toLowerCase()));
   res.json({ ok: true, bookings });
 });
-app.put('/api/bookings/:id', requireAuth, (req, res) => {
+app.put('/api/bookings/:id', requireAuth, async (req, res) => {
   const db = readDb();
-  db.bookings = (db.bookings || []).map(b => b.id === req.params.id ? { ...b, ...req.body, updatedAt: now() } : b);
+  let updatedBooking = null;
+  db.bookings = (db.bookings || []).map(b => {
+    if (b.id === req.params.id) {
+      updatedBooking = { ...b, ...req.body, updatedAt: now() };
+      return updatedBooking;
+    }
+    return b;
+  });
   writeDb(db);
-  res.json({ ok: true, bookings: db.bookings });
+
+  try {
+    if (updatedBooking?.jid && req.body?.status === 'confirmed') {
+      const msg = `Thank you ${updatedBooking.name || ''}. Your ${updatedBooking.type || 'request'} is confirmed for ${updatedBooking.date || ''} ${updatedBooking.time || ''}. We look forward to serving you.`.replace(/\s+/g, ' ').trim();
+      await sendText(updatedBooking.jid, msg);
+    }
+    if (updatedBooking?.jid && req.body?.status === 'cancelled') {
+      const msg = `Hi ${updatedBooking.name || ''}, your ${updatedBooking.type || 'request'} has been cancelled. If you want, reply BOOK/APPOINTMENT to choose a new slot.`.replace(/\s+/g, ' ').trim();
+      await sendText(updatedBooking.jid, msg);
+    }
+  } catch (e) {
+    lastError = e.message;
+  }
+
+  res.json({ ok: true, booking: updatedBooking, bookings: db.bookings });
 });
 app.get('/api/bookings.csv', requireAuth, (req, res) => {
   const rows = readDb().bookings || [];

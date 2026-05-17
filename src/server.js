@@ -255,6 +255,26 @@ function detectFlow(text) {
 function fillTemplate(text, data = {}) {
   return String(text || '').replace(/{{\s*(\w+)\s*}}/g, (_, k) => data[k] || '');
 }
+
+function parseTimeText(input = '') {
+  const t = String(input).trim().toLowerCase();
+  const m12 = t.match(/(1[0-2]|0?[1-9])(?::([0-5][0-9]))?\s*(am|pm)/);
+  if (m12) {
+    let h = parseInt(m12[1],10); const mm = m12[2] || '00'; const ap = m12[3];
+    if (ap === 'pm' && h !== 12) h += 12;
+    if (ap === 'am' && h === 12) h = 0;
+    return `${String(h).padStart(2,'0')}:${mm}`;
+  }
+  const m24 = t.match(/([01]?\d|2[0-3]):([0-5]\d)/);
+  if (m24) return `${String(parseInt(m24[1],10)).padStart(2,'0')}:${m24[2]}`;
+  return null;
+}
+function normalizeSlot(slot='') {
+  const p = parseTimeText(slot);
+  return p || String(slot).trim().toLowerCase();
+}
+function slotDisplayList(slots=[]) { return slots.join(', '); }
+
 async function handleConversationFlow(jid, text) {
   const db = readDb();
   const active = db.conversations[jid];
@@ -268,7 +288,19 @@ async function handleConversationFlow(jid, text) {
   if (active && CONVERSATION_FLOWS[active.flowId]) {
     const flow = CONVERSATION_FLOWS[active.flowId];
     const step = flow.steps[active.stepIndex];
-    active.answers[step.key] = text.trim();
+    const db2 = readDb();
+    if (step.key === 'time' && db2.settings?.slotsEnabled) {
+      const slots = Array.isArray(db2.settings?.availableSlots) ? db2.settings.availableSlots : [];
+      const userNorm = normalizeSlot(text);
+      const matched = slots.find(s => normalizeSlot(s) === userNorm);
+      if (!matched) {
+        await sendText(jid, `Please choose an available time slot: ${slotDisplayList(slots)}`);
+        return true;
+      }
+      active.answers[step.key] = matched;
+    } else {
+      active.answers[step.key] = text.trim();
+    }
     active.stepIndex += 1;
     if (active.stepIndex < flow.steps.length) {
       db.conversations[jid] = active; writeDb(db);
@@ -328,7 +360,7 @@ const defaultDb = () => ({
     { id: 'pricing', type: 'keyword', enabled: true, keyword: 'price', message: 'Please share your requirement and our team will send pricing shortly.' },
     { id: 'demo', type: 'keyword', enabled: true, keyword: 'demo', message: 'Sure — please share your preferred time for a demo.' }
   ],
-  settings: { appName: APP_NAME, businessName: BUSINESS_NAME, botName: 'Assistant Bot', botIntroEnabled: true, introText: '', tone: 'professional' }
+  settings: { appName: APP_NAME, businessName: BUSINESS_NAME, botName: 'Assistant Bot', botIntroEnabled: true, introText: '', tone: 'professional', slotsEnabled: true, availableSlots: ['10:00 AM','11:00 AM','12:00 PM','2:00 PM','4:00 PM','6:00 PM'] }
 });
 
 function readDb() {
@@ -500,6 +532,7 @@ async function forceNewQrSession() {
 
 const processedMessageIds = new Set();
 const lastReplyByJid = new Map();
+const lastOutboundByJid = new Map();
 function shouldSkipDuplicateMessage(msgId) {
   if (!msgId) return false;
   if (processedMessageIds.has(msgId)) return true;
@@ -511,10 +544,13 @@ function shouldSkipDuplicateMessage(msgId) {
   }
   return false;
 }
-function canReplyNow(jid, minGapMs = 1200) {
-  const last = lastReplyByJid.get(jid) || 0;
-  if (Date.now() - last < minGapMs) return false;
-  lastReplyByJid.set(jid, Date.now());
+function canReplyNow(jid, message, minGapMs = 250) {
+  const nowMs = Date.now();
+  const lastTime = lastReplyByJid.get(jid) || 0;
+  const lastMsg = lastOutboundByJid.get(jid) || '';
+  if (nowMs - lastTime < minGapMs && String(lastMsg) === String(message)) return false;
+  lastReplyByJid.set(jid, nowMs);
+  lastOutboundByJid.set(jid, String(message));
   return true;
 }
 
@@ -522,7 +558,7 @@ function canReplyNow(jid, minGapMs = 1200) {
 async function sendText(to, message) {
   if (!sock || connection !== 'open') throw new Error('WhatsApp is not connected. Scan QR first.');
   const target = normalizeJid(to);
-  if (!canReplyNow(target)) return { to: target, id: 'throttled' };
+  if (!canReplyNow(target, message)) return { to: target, id: 'throttled' };
   const result = await sock.sendMessage(target, { text: message });
   upsertContact(target, { lastMessage: message, lastDirection: 'outbound' });
   addMessage({ id: result?.key?.id, jid: target, phone: cleanPhone(target), fromMe: true, text: message, type: 'text' });

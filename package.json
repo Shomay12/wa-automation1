@@ -6,12 +6,21 @@
   "scripts": {
     "start": "node src/server.js",
     "dev": "nodemon src/server.js",
-    "check": "node --check src/server.js && node scripts/smoke-test.js"
+    "check": "node --check src/server.js && node scripts/smoke-test.js && node scripts/api-smoke-test.js"
   },
-  "keywords": ["whatsapp", "crm", "automation", "baileys", "hostinger", "nodejs"],
+  "keywords": [
+    "whatsapp",
+    "crm",
+    "automation",
+    "baileys",
+    "hostinger",
+    "nodejs"
+  ],
   "author": "Ritik Jaiswal / Forge",
   "license": "MIT",
-  "engines": { "node": ">=20" },
+  "engines": {
+    "node": ">=20"
+  },
   "dependencies": {
     "@whiskeysockets/baileys": "^7.0.0-rc11",
     "cors": "^2.8.5",

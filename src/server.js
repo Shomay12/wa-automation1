@@ -453,4 +453,9 @@ app.post('/api/reconnect', requireAuth, async (req, res) => { await startWhatsAp
 app.post('/api/logout', requireAuth, async (req, res) => { if (sock) await sock.logout(); res.json({ ok: true }); });
 
 app.listen(PORT, () => console.log(`${APP_NAME} running on port ${PORT}`));
-startWhatsApp().catch(err => { lastError = err.message; console.error(err); });
+if (process.env.SKIP_WA_START === '1') {
+  connection = 'disabled-for-test';
+  console.log('WhatsApp startup skipped for tests');
+} else {
+  startWhatsApp().catch(err => { lastError = err.message; console.error(err); });
+}

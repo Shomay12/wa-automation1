@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>WP Automation by Ritik Docs</title><style>body{font-family:system-ui;max-width:960px;margin:30px auto;padding:0 16px;line-height:1.55;background:#f8fafc;color:#0f172a}section{background:white;border:1px solid #e2e8f0;border-radius:16px;padding:18px;margin:14px 0}code,pre{background:#0b1020;color:#d1e7dd;border-radius:10px}code{padding:2px 6px}pre{padding:12px;overflow:auto}a{color:#128c7e}</style></head><body>
+<h1>WP Automation by Ritik — Docs</h1>
+<p>Hostinger-ready WhatsApp Automation/CRM template using Node.js + Baileys QR login.</p>
+<section><h2>Deploy on Hostinger</h2><ol><li>Connect GitHub repo.</li><li>Branch: <code>main</code></li><li>Framework: <code>Express</code></li><li>Root directory: <code>./</code></li><li>Start command: <code>npm start</code></li><li>Env: <code>API_KEY=your-secret</code></li><li>Recommended env: <code>DATA_DIR=/home/YOUR_USER/.wp-automation-by-ritik</code></li></ol></section>
+<section><h2>Dashboard Flow</h2><ol><li>Open your Hostinger app URL.</li><li>Enter API key and save.</li><li>Scan QR from WhatsApp → Linked devices.</li><li>Apply business preset in Settings.</li><li>Test keyword replies like <code>menu</code>, <code>appointment</code>, <code>demo</code>.</li></ol></section>
+<section><h2>API Auth</h2><p>Pass API key with:</p><pre>x-api-key: your-secret</pre><p>or</p><pre>Authorization: Bearer your-secret</pre></section>
+<section><h2>Main API Routes</h2><pre>GET  /health
+GET  /api/status
+GET  /api/analytics
+GET  /api/presets
+POST /api/presets/apply
+GET  /api/contacts
+POST /api/contacts
+GET  /api/contacts.csv
+GET  /api/messages
+GET  /api/followups
+POST /api/followups
+GET  /api/templates
+POST /api/templates
+GET  /api/campaigns
+POST /api/campaigns
+POST /api/send
+POST /api/broadcast
+PUT  /api/integrations
+POST /api/reconnect
+POST /api/logout</pre></section>
+<section><h2>Business Presets</h2><p>Included: Restaurant/Cafe, Doctor/Clinic, Tutor/Coaching, Salon/Spa, Real Estate, E-commerce, Freelancer/Service Provider.</p></section>
+<section><h2>Important Note</h2><p>This uses WhatsApp Web QR login via Baileys. It is excellent for demos and small business automation, but it is not the official Meta Cloud API.</p></section>
+<p><a href="/">Back to dashboard</a></p>
+</body></html>

@@ -295,7 +295,7 @@ const defaultDb = () => ({
     { id: 'pricing', type: 'keyword', enabled: true, keyword: 'price', message: 'Please share your requirement and our team will send pricing shortly.' },
     { id: 'demo', type: 'keyword', enabled: true, keyword: 'demo', message: 'Sure — please share your preferred time for a demo.' }
   ],
-  settings: { appName: APP_NAME, businessName: BUSINESS_NAME, botName: 'Assistant Bot', botIntroEnabled: true, tone: 'professional' }
+  settings: { appName: APP_NAME, businessName: BUSINESS_NAME, botName: 'Assistant Bot', botIntroEnabled: true, introText: '', tone: 'professional' }
 });
 
 function readDb() {
@@ -393,9 +393,11 @@ function applyBotIntro(message, contact = {}, forceIntro = false) {
   const shouldIntro = !last || (Date.now() - last > 12 * 60 * 60 * 1000);
   if (!forceIntro && !shouldIntro) return base;
   const tone = db.settings?.tone || 'professional';
-  if (tone === 'formal') return `Hello${contact?.name ? ' ' + contact.name : ''}. This is ${botName} from ${db.settings?.businessName || BUSINESS_NAME}. ${base}`;
-  if (tone === 'friendly') return `Hi${contact?.name ? ' ' + contact.name : ''}! I'm ${botName} at ${db.settings?.businessName || BUSINESS_NAME}. ${base}`;
-  return `Hi${contact?.name ? ' ' + contact.name : ''}, this is ${botName} from ${db.settings?.businessName || BUSINESS_NAME}. ${base}`;
+  const custom = String(db.settings?.introText || '').trim();
+  if (custom) return `${renderTemplate(custom, contact)} ${base}`.trim();
+  if (tone === 'formal') return `Hello${contact?.name ? ' ' + contact.name : ''}. This is ${botName}. ${base}`;
+  if (tone === 'friendly') return `Hi${contact?.name ? ' ' + contact.name : ''}! I'm ${botName}. ${base}`;
+  return `Hi${contact?.name ? ' ' + contact.name : ''}, this is ${botName}. ${base}`;
 }
 
 function analytics(db) {

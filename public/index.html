@@ -91,9 +91,18 @@ async function loadBotSettings(){try{const r=await api('/api/settings');botName.
 
 async function saveSlots(){
   try{
-    const slots = (availableSlots.value||'').split(/
-|,/).map(x=>x.trim()).filter(Boolean);
-    slotOut.textContent=JSON.stringify(await api('/api/settings',{method:'PUT',body:JSON.stringify({slotsEnabled:slotsEnabled.checked,availableSlots:slots})}),null,2);
+    const weekday = (availableSlotsWeekday.value||'').split(/\n|,/).map(x=>x.trim()).filter(Boolean);
+    const weekend = (availableSlotsWeekend.value||'').split(/\n|,/).map(x=>x.trim()).filter(Boolean);
+    slotOut.textContent=JSON.stringify(await api('/api/settings',{
+      method:'PUT',
+      body:JSON.stringify({
+        slotsEnabled:slotsEnabled.checked,
+        timezone:timezone.value||'Asia/Kolkata',
+        availableSlotsWeekday:weekday,
+        availableSlotsWeekend:weekend,
+        availableSlots:weekday
+      })
+    }),null,2);
   }catch(e){slotOut.textContent=e.message}
 }
 

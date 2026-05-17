@@ -395,9 +395,11 @@ function applyBotIntro(message, contact = {}, forceIntro = false) {
   const tone = db.settings?.tone || 'professional';
   const custom = String(db.settings?.introText || '').trim();
   if (custom) return `${renderTemplate(custom, contact)} ${base}`.trim();
-  if (tone === 'formal') return `Hello${contact?.name ? ' ' + contact.name : ''}. This is ${botName}. ${base}`;
-  if (tone === 'friendly') return `Hi${contact?.name ? ' ' + contact.name : ''}! I'm ${botName}. ${base}`;
-  return `Hi${contact?.name ? ' ' + contact.name : ''}, this is ${botName}. ${base}`;
+  const businessName = db.settings?.businessName || BUSINESS_NAME;
+  const brand = botName || businessName;
+  if (tone === 'formal') return `Hello${contact?.name ? ' ' + contact.name : ''}. Welcome to ${brand}. ${base}`;
+  if (tone === 'friendly') return `Hi${contact?.name ? ' ' + contact.name : ''}! Welcome to ${brand}. ${base}`;
+  return `Hi${contact?.name ? ' ' + contact.name : ''}, welcome to ${brand}. ${base}`;
 }
 
 function analytics(db) {

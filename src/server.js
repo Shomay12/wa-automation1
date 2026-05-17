@@ -226,7 +226,7 @@ function mainMenuText() {
     '• PROPERTY',
     '• SUPPORT',
     '',
-    'Reply with any one keyword above.'
+    'Tap or type any one keyword above.'
   ].join('\n');
 }
 function mapNumericChoice(text='') {
@@ -275,6 +275,20 @@ function normalizeSlot(slot='') {
 }
 function slotDisplayList(slots=[]) { return slots.join(', '); }
 
+function todaySlots(settings) {
+  const tz = settings?.timezone || 'Asia/Kolkata';
+  const now = new Date();
+  const wd = now.toLocaleDateString('en-US', { weekday: 'short', timeZone: tz });
+  const isWeekend = wd === 'Sat' || wd === 'Sun';
+  const weekend = Array.isArray(settings?.availableSlotsWeekend) ? settings.availableSlotsWeekend : [];
+  const weekday = Array.isArray(settings?.availableSlotsWeekday) ? settings.availableSlotsWeekday : [];
+  const fallback = Array.isArray(settings?.availableSlots) ? settings.availableSlots : [];
+  if (isWeekend && weekend.length) return weekend;
+  if (!isWeekend && weekday.length) return weekday;
+  return fallback;
+}
+
+
 async function handleConversationFlow(jid, text) {
   const db = readDb();
   const active = db.conversations[jid];
@@ -290,7 +304,7 @@ async function handleConversationFlow(jid, text) {
     const step = flow.steps[active.stepIndex];
     const db2 = readDb();
     if (step.key === 'time' && db2.settings?.slotsEnabled) {
-      const slots = Array.isArray(db2.settings?.availableSlots) ? db2.settings.availableSlots : [];
+      const slots = todaySlots(db2.settings || {});
       const userNorm = normalizeSlot(text);
       const matched = slots.find(s => normalizeSlot(s) === userNorm);
       if (!matched) {
@@ -360,7 +374,7 @@ const defaultDb = () => ({
     { id: 'pricing', type: 'keyword', enabled: true, keyword: 'price', message: 'Please share your requirement and our team will send pricing shortly.' },
     { id: 'demo', type: 'keyword', enabled: true, keyword: 'demo', message: 'Sure — please share your preferred time for a demo.' }
   ],
-  settings: { appName: APP_NAME, businessName: BUSINESS_NAME, botName: 'Assistant Bot', botIntroEnabled: true, introText: '', tone: 'professional', slotsEnabled: true, availableSlots: ['10:00 AM','11:00 AM','12:00 PM','2:00 PM','4:00 PM','6:00 PM'] }
+  settings: { appName: APP_NAME, businessName: BUSINESS_NAME, botName: 'Assistant Bot', botIntroEnabled: true, introText: '', tone: 'professional', slotsEnabled: true, timezone: 'Asia/Kolkata', availableSlotsWeekday: ['10:00 AM','11:00 AM','12:00 PM','2:00 PM','4:00 PM','6:00 PM'], availableSlotsWeekend: ['11:00 AM','1:00 PM','3:00 PM','5:00 PM'], availableSlots: ['10:00 AM','11:00 AM','12:00 PM','2:00 PM','4:00 PM','6:00 PM'] }
 });
 
 function readDb() {
@@ -839,6 +853,17 @@ app.get('/api/bookings.csv', requireAuth, (req, res) => {
 app.get('/api/analytics', requireAuth, (req, res) => {
   const db = readDb();
   res.json({ ok: true, analytics: analytics(db) });
+});
+
+
+app.get('/api/options', requireAuth, (req, res) => {
+  const db = readDb();
+  res.json({
+    ok: true,
+    menu: ['BOOK','APPOINTMENT','DEMO','PROPERTY','SUPPORT'],
+    timezone: db.settings?.timezone || 'Asia/Kolkata',
+    slots: todaySlots(db.settings || {})
+  });
 });
 
 app.get('/api/flows', requireAuth, (req, res) => res.json({ ok: true, flows: Object.entries(CONVERSATION_FLOWS).map(([id, f]) => ({ id, name: f.name, intents: f.intents, steps: f.steps })) }));

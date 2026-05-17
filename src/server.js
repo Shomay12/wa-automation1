@@ -239,7 +239,7 @@ async function handleConversationFlow(jid, text) {
     active.stepIndex += 1;
     if (active.stepIndex < flow.steps.length) {
       db.conversations[jid] = active; writeDb(db);
-      await sendText(jid, applyBotIntro(flow.steps[active.stepIndex].question, active.answers));
+      await sendText(jid, renderTemplate(flow.steps[active.stepIndex].question, active.answers));
       return true;
     }
     delete db.conversations[jid];
@@ -260,7 +260,7 @@ async function handleConversationFlow(jid, text) {
     writeDb(db);
     const tags = Array.from(new Set([...(db.contacts[jid]?.tags || []), flow.tag]));
     upsertContact(jid, { ...active.answers, tags, status: flow.status, notes: `${flow.name}: ${JSON.stringify(active.answers)}`, lastFlow: active.flowId, lastBookingId: booking.id });
-    await sendText(jid, applyBotIntro(fillTemplate(flow.complete, active.answers), active.answers));
+    await sendText(jid, fillTemplate(flow.complete, active.answers));
     return true;
   }
   const flowId = detectFlow(text);
@@ -268,7 +268,7 @@ async function handleConversationFlow(jid, text) {
     const flow = CONVERSATION_FLOWS[flowId];
     db.conversations[jid] = { flowId, stepIndex: 0, answers: {}, startedAt: now() };
     writeDb(db);
-    await sendText(jid, applyBotIntro(flow.steps[0].question));
+    await sendText(jid, applyBotIntro(flow.steps[0].question, {}, true));
     return true;
   }
   return false;
@@ -291,7 +291,7 @@ const defaultDb = () => ({
   automations: [
     { id: 'welcome', type: 'welcome', enabled: true, message: WELCOME_MESSAGE },
     { id: 'greeting', type: 'greeting', enabled: true, keywords: ['hi', 'hello', 'hey', 'hii', 'hlo', 'namaste'], message: WELCOME_MESSAGE },
-    { id: 'fallback', type: 'fallback', enabled: true, message: 'Thanks for your message. Please choose one option: BOOK, APPOINTMENT, DEMO, ORDER, or SUPPORT.' },
+    { id: 'fallback', type: 'fallback', enabled: true, message: 'Thanks for your message. Please choose one option: BOOK, APPOINTMENT, DEMO, ORDER, or SUPPORT. A human agent can also assist you.' },
     { id: 'pricing', type: 'keyword', enabled: true, keyword: 'price', message: 'Please share your requirement and our team will send pricing shortly.' },
     { id: 'demo', type: 'keyword', enabled: true, keyword: 'demo', message: 'Sure — please share your preferred time for a demo.' }
   ],
@@ -383,7 +383,7 @@ function renderTemplate(text, contact = {}) {
   return String(text || '').replace(/{{\s*(\w+)\s*}}/g, (_, key) => key === 'business' ? business : (key === 'botName' ? botName : (contact[key] || contact.phone || '')));
 }
 
-function applyBotIntro(message, contact = {}) {
+function applyBotIntro(message, contact = {}, forceIntro = false) {
   const db = readDb();
   const enabled = db.settings?.botIntroEnabled !== false;
   const botName = db.settings?.botName || 'Assistant Bot';
@@ -391,8 +391,11 @@ function applyBotIntro(message, contact = {}) {
   if (!enabled) return base;
   const last = contact?.lastAutoReplyAt ? new Date(contact.lastAutoReplyAt).getTime() : 0;
   const shouldIntro = !last || (Date.now() - last > 12 * 60 * 60 * 1000);
-  if (!shouldIntro) return base;
-  return `Hi${contact?.name ? ' ' + contact.name : ''}, I am ${botName} from ${db.settings?.businessName || BUSINESS_NAME}. ${base}`;
+  if (!forceIntro && !shouldIntro) return base;
+  const tone = db.settings?.tone || 'professional';
+  if (tone === 'formal') return `Hello${contact?.name ? ' ' + contact.name : ''}. This is ${botName} from ${db.settings?.businessName || BUSINESS_NAME}. ${base}`;
+  if (tone === 'friendly') return `Hi${contact?.name ? ' ' + contact.name : ''}! I'm ${botName} at ${db.settings?.businessName || BUSINESS_NAME}. ${base}`;
+  return `Hi${contact?.name ? ' ' + contact.name : ''}, this is ${botName} from ${db.settings?.businessName || BUSINESS_NAME}. ${base}`;
 }
 
 function analytics(db) {

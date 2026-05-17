@@ -3,6 +3,7 @@ require('dotenv').config();
 const express = require('express');
 const cors = require('cors');
 const fs = require('fs');
+const fsp = require('fs/promises');
 const path = require('path');
 const P = require('pino');
 const QRCode = require('qrcode');
@@ -460,6 +461,42 @@ let lastError = null;
 let startedAt = now();
 let reconnectTimer = null;
 
+async function clearAuthState() {
+  try {
+    await fsp.rm(AUTH_DIR, { recursive: true, force: true });
+    await fsp.mkdir(AUTH_DIR, { recursive: true });
+  } catch (e) { lastError = 'clearAuthState: ' + e.message; }
+}
+
+async function forceReconnectFresh() {
+  try {
+    if (sock) {
+      try { await sock.ws?.close?.(); } catch (_) {}
+      try { await sock.end?.(new Error('force reconnect')); } catch (_) {}
+    }
+  } catch (_) {}
+  qrRaw = null;
+  qrDataUrl = null;
+  connection = 'starting';
+  await startWhatsApp();
+}
+
+async function forceNewQrSession() {
+  try {
+    if (sock) {
+      try { await sock.logout(); } catch (_) {}
+      try { await sock.ws?.close?.(); } catch (_) {}
+      try { await sock.end?.(new Error('new qr requested')); } catch (_) {}
+    }
+  } catch (_) {}
+  await clearAuthState();
+  qrRaw = null;
+  qrDataUrl = null;
+  connection = 'starting';
+  await startWhatsApp();
+}
+
+
 const processedMessageIds = new Set();
 const lastReplyByJid = new Map();
 function shouldSkipDuplicateMessage(msgId) {
@@ -530,6 +567,8 @@ async function runAutomations(jid, text, previousContact = null) {
 async function startWhatsApp() {
   clearTimeout(reconnectTimer);
   connection = 'starting';
+  qrRaw = null;
+  qrDataUrl = null;
   const { state, saveCreds } = await useMultiFileAuthState(AUTH_DIR);
   const { version } = await fetchLatestBaileysVersion();
 
@@ -553,7 +592,7 @@ async function startWhatsApp() {
     if (state === 'close') {
       const code = lastDisconnect?.error?.output?.statusCode;
       lastError = lastDisconnect?.error?.message || String(lastDisconnect?.error || 'Disconnected');
-      if (code !== DisconnectReason.loggedOut) reconnectTimer = setTimeout(() => startWhatsApp().catch(console.error), 3000);
+      if (code !== DisconnectReason.loggedOut) reconnectTimer = setTimeout(() => startWhatsApp().catch(console.error), 2200);
     }
   });
 
@@ -586,7 +625,7 @@ app.use(express.urlencoded({ extended: true }));
 app.use(express.static(path.join(__dirname, '..', 'public')));
 
 app.get('/health', (req, res) => res.json({ ok: true, app: APP_NAME, connection, dataDir: DATA_DIR, startedAt, timestamp: now() }));
-app.get('/api/status', requireAuth, (req, res) => { const db = readDb(); res.json({ ok: true, connection, qrAvailable: !!qrDataUrl, lastError, startedAt, automations: db.automations?.length || 0, activeConversations: Object.keys(db.conversations || {}).length }); });
+app.get('/api/status', requireAuth, (req, res) => { const db = readDb(); res.json({ ok: true, connection, qrAvailable: !!qrDataUrl, lastError, startedAt, automations: db.automations?.length || 0, activeConversations: Object.keys(db.conversations || {}).length, hasSocket: !!sock }); });
 app.get('/qr.png', (req, res) => {
   if (!qrDataUrl) return res.status(404).json({ ok: false, error: 'QR not available', connection });
   const img = Buffer.from(qrDataUrl.replace(/^data:image\/png;base64,/, ''), 'base64');
@@ -856,8 +895,33 @@ app.post('/api/broadcast', requireAuth, async (req, res) => {
   }
   res.json({ ok: true, results });
 });
-app.post('/api/reconnect', requireAuth, async (req, res) => { await startWhatsApp(); res.json({ ok: true }); });
-app.post('/api/logout', requireAuth, async (req, res) => { if (sock) await sock.logout(); res.json({ ok: true }); });
+app.post('/api/reconnect', requireAuth, async (req, res) => {
+  try {
+    const mode = String(req.body?.mode || 'fresh').toLowerCase();
+    if (mode === 'new-qr' || mode === 'fresh' || mode === 'force') await forceNewQrSession();
+    else await forceReconnectFresh();
+    res.json({ ok: true, mode, connection, qrAvailable: !!qrDataUrl });
+  } catch (e) {
+    lastError = e.message;
+    res.status(500).json({ ok: false, error: e.message });
+  }
+});
+app.post('/api/logout', requireAuth, async (req, res) => {
+  try {
+    if (sock) {
+      try { await sock.logout(); } catch (_) {}
+      try { await sock.ws?.close?.(); } catch (_) {}
+      try { await sock.end?.(new Error('logout')); } catch (_) {}
+    }
+    await clearAuthState();
+    qrRaw = null;
+    qrDataUrl = null;
+    connection = 'CLOSED';
+    res.json({ ok: true });
+  } catch (e) {
+    res.status(500).json({ ok: false, error: e.message });
+  }
+});
 
 app.listen(PORT, () => console.log(`${APP_NAME} running on port ${PORT}`));
 if (process.env.SKIP_WA_START === '1') {

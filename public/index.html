@@ -15,7 +15,7 @@
 
   <section id="overview" class="page grid">
     <div class="card span4"><h2>API Key</h2><input id="apiKey" type="password" placeholder="API_KEY"><button onclick="saveKey()">Save Key</button></div>
-    <div class="card span4"><h2>WhatsApp</h2><h3 id="status">Loading...</h3><p id="statusHelp"></p><button onclick="loadAll()">Refresh</button> <button class="secondary" onclick="reconnect()">Reconnect</button><div id="qr"></div></div>
+    <div class="card span4"><h2>WhatsApp</h2><h3 id="status">Loading...</h3><p id="statusHelp"></p><button onclick="loadAll()">Refresh</button> <button class="secondary" onclick="reconnect('fresh')">Reconnect (New QR)</button><div id="qr"></div></div>
     <div class="card span4"><h2>Quick Send</h2><input id="sendTo" placeholder="91XXXXXXXXXX"><textarea id="sendText" placeholder="Message"></textarea><button onclick="sendMsg()">Send</button><pre id="sendOut"></pre></div>
     <div class="card span3"><p>Total Leads</p><div class="metric" id="mContacts">0</div></div><div class="card span3"><p>Messages</p><div class="metric" id="mMessages">0</div></div><div class="card span3"><p>Due Follow-ups</p><div class="metric" id="mDue">0</div></div><div class="card span3"><p>Bookings</p><div class="metric" id="mBookings">0</div></div>
     <div class="card span6"><h2>Recent Messages</h2><div id="messages" class="list"></div></div><div class="card span6"><h2>Due Follow-ups</h2><div id="followups" class="list"></div></div>
@@ -95,7 +95,7 @@ async function loadIntegrations(){try{const {integrations:i}=await api('/api/int
 async function saveIntegrations(){try{intOut.textContent=JSON.stringify(await api('/api/integrations',{method:'PUT',body:JSON.stringify({googleSheetsWebhook:googleSheetsWebhook.value,zapierWebhook:zapierWebhook.value,makeWebhook:makeWebhook.value})}),null,2)}catch(e){intOut.textContent=e.message}}
 async function saveTask(){try{await api('/api/tasks',{method:'POST',body:JSON.stringify({title:taskTitle.value,phone:taskPhone.value,dueAt:taskDue.value})});loadTasks()}catch(e){}}
 async function loadTasks(){try{const {tasks:t}=await api('/api/tasks');tasks.innerHTML=t.map(x=>`<div class="item"><b>${x.title}</b><br><small>${x.phone} · ${x.dueAt}</small></div>`).join('')||'<p>No tasks.</p>'}catch(e){}}
-async function reconnect(){await api('/api/reconnect',{method:'POST'});setTimeout(loadStatus,1500)}function loadAll(){loadStatus();loadAnalytics();loadFlows();loadBookings();loadContacts();loadMessages();loadFollowups();loadPresets();loadTemplates();loadCampaigns();loadBotSettings();loadIntegrations();loadTasks()}loadAll();setInterval(loadStatus,5000);
+async function reconnect(mode='fresh'){await api('/api/reconnect',{method:'POST',body:JSON.stringify({mode})});setTimeout(loadStatus,1200);setTimeout(loadStatus,2800)}function loadAll(){loadStatus();loadAnalytics();loadFlows();loadBookings();loadContacts();loadMessages();loadFollowups();loadPresets();loadTemplates();loadCampaigns();loadBotSettings();loadIntegrations();loadTasks()}loadAll();setInterval(loadStatus,5000);
 </script>
 </body>
 </html>

@@ -215,8 +215,33 @@ const CONVERSATION_FLOWS = {
     complete: 'Thanks {{name}}. Your order enquiry for {{quantity}} x {{product}} is saved. Team will confirm shortly.'
   }
 };
+
+function mainMenuText() {
+  return [
+    'Please choose an option:',
+    '1) Booking',
+    '2) Appointment',
+    '3) Demo Class',
+    '4) Property Visit',
+    '5) Order/Support',
+    '',
+    'Reply with number (1-5) or type keyword.'
+  ].join('\n');
+}
+function mapNumericChoice(text='') {
+  const t = normalizeText(text);
+  if (t === '1') return 'hotel_booking';
+  if (t === '2') return 'clinic_appointment';
+  if (t === '3') return 'tutor_demo';
+  if (t === '4') return 'property_visit';
+  if (t === '5') return 'product_order';
+  return null;
+}
+
 function detectFlow(text) {
   const lower = normalizeText(text);
+  const choice = mapNumericChoice(lower);
+  if (choice) return choice;
   const direct = Object.entries(CONVERSATION_FLOWS).find(([_, flow]) => flow.intents.some(i => lower.includes(normalizeText(i))))?.[0];
   if (direct) return direct;
   if ((lower.includes('book') || lower.includes('booking') || lower.includes('reserve')) && (lower.includes('hotel') || lower.includes('room') || lower.includes('table') || lower.includes('restaurant'))) return 'hotel_booking';
@@ -446,7 +471,7 @@ async function runAutomations(jid, text, previousContact = null) {
   for (const rule of db.automations.filter(r => r.enabled)) {
     if (rule.type === 'fallback') { fallback = rule; continue; }
     if (rule.type === 'welcome' && !contact.welcomedAt) {
-      await sendText(jid, applyBotIntro(rule.message, contact));
+      await sendText(jid, applyBotIntro(rule.message + '\n\n' + mainMenuText(), contact));
       upsertContact(jid, { welcomedAt: now() });
       return;
     }
@@ -465,7 +490,7 @@ async function runAutomations(jid, text, previousContact = null) {
     }
   }
   if (fallback) {
-    await sendText(jid, applyBotIntro(fallback.message, contact));
+    await sendText(jid, applyBotIntro(mainMenuText(), contact));
     upsertContact(jid, { lastAutoReplyAt: now() });
   }
 }

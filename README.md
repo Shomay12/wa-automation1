@@ -10,6 +10,9 @@ A low-cost WhatsApp Automation/CRM backend designed for **Hostinger Node.js host
 - Send WhatsApp messages by API or dashboard
 - Receive and store recent inbound/outbound messages
 - Contact/lead CRM with tags, notes, status, source, value
+- Follow-up tracking so important WhatsApp leads do not get buried
+- CSV export for leads/contacts
+- Webhook integrations for Google Sheets, Zapier or Make
 - Simple automation rules:
   - welcome auto-reply
   - keyword auto-replies
@@ -79,7 +82,7 @@ POST /api/send
 }
 ```
 
-### Contacts
+### Contacts / leads
 
 ```http
 GET /api/contacts
@@ -108,3 +111,48 @@ POST /api/broadcast
 
 This project is built for freelancers, tutors, small businesses, service providers, and WhatsApp Business users who want a cheap alternative to monthly CRM SaaS tools.
 
+
+## PDF feature mapping
+
+This repo is designed around the Hostinger WhatsApp Automation/CRM concept from the PDF:
+
+- **Affordable Node.js hosting**: runs as a simple Node.js app on Hostinger Business hosting.
+- **WhatsApp as front end, Node.js as brain**: WhatsApp messages come in through QR login, while Node.js stores memory, leads and automation state.
+- **Memory**: stores contacts, recent messages, lead notes, status, source, value and follow-up dates.
+- **Automation**: welcome replies, keyword replies, broadcast endpoint and webhook events.
+- **Lead organization**: tags, status pipeline, notes, follow-up tracking and CSV export.
+- **Integrations**: webhook support for Google Sheets, Zapier or Make so small businesses can sync data without a heavy database.
+- **Cheap SaaS alternative**: no Meta Cloud API, no Docker, no PostgreSQL/Redis requirement, no browser/Chromium.
+
+## Extra API endpoints
+
+### Follow-ups
+
+```http
+GET /api/followups
+POST /api/followups
+{
+  "phone": "919876543210",
+  "nextFollowUpAt": "2026-05-18 11:00",
+  "note": "Call for demo"
+}
+```
+
+### Export contacts CSV
+
+```http
+GET /api/contacts.csv
+```
+
+### Integrations webhook
+
+```http
+PUT /api/integrations
+{
+  "googleSheetsWebhook": "https://script.google.com/...",
+  "zapierWebhook": "https://hooks.zapier.com/...",
+  "makeWebhook": "https://hook.eu1.make.com/..."
+}
+```
+
+Whenever a contact or message is created/updated, the app POSTs an event to the configured webhook.

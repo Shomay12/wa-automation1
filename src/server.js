@@ -29,6 +29,8 @@ fs.mkdirSync(AUTH_DIR, { recursive: true });
 const defaultDb = () => ({
   contacts: {},
   messages: [],
+  followUps: [],
+  integrations: { googleSheetsWebhook: '', zapierWebhook: '', makeWebhook: '' },
   automations: [
     { id: 'welcome', type: 'welcome', enabled: true, message: WELCOME_MESSAGE },
     { id: 'pricing', type: 'keyword', enabled: true, keyword: 'price', message: 'Please share your requirement and our team will send pricing shortly.' },
@@ -51,6 +53,13 @@ function normalizeJid(input) {
   return `${digits}@s.whatsapp.net`;
 }
 function cleanPhone(jid) { return String(jid || '').replace('@s.whatsapp.net', '').replace('@g.us', ''); }
+function csvEscape(value) { return '"' + String(value ?? '').replace(/"/g, '""') + '"'; }
+async function postWebhook(url, payload) {
+  if (!url) return;
+  try {
+    await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload) });
+  } catch (e) { lastError = e.message; }
+}
 function requireAuth(req, res, next) {
   const supplied = req.headers['x-api-key'] || String(req.headers.authorization || '').replace(/^Bearer\s+/i, '');
   if (supplied === API_KEY) return next();
@@ -58,16 +67,19 @@ function requireAuth(req, res, next) {
 }
 function upsertContact(jid, patch = {}) {
   const db = readDb();
-  const existing = db.contacts[jid] || { jid, phone: cleanPhone(jid), status: 'new', tags: [], createdAt: now() };
-  db.contacts[jid] = { ...existing, ...patch, updatedAt: now() };
+  const existing = db.contacts[jid] || { jid, phone: cleanPhone(jid), status: 'new', tags: [], notes: '', value: '', source: 'whatsapp', nextFollowUpAt: '', createdAt: now() };
+  db.contacts[jid] = { ...existing, ...patch, jid, phone: cleanPhone(jid), updatedAt: now() };
   writeDb(db);
+  postWebhook(db.integrations?.googleSheetsWebhook || db.integrations?.zapierWebhook || db.integrations?.makeWebhook, { event: 'contact.updated', contact: db.contacts[jid] });
   return db.contacts[jid];
 }
 function addMessage(message) {
   const db = readDb();
-  db.messages.unshift({ ...message, timestamp: message.timestamp || now() });
+  const saved = { ...message, timestamp: message.timestamp || now() };
+  db.messages.unshift(saved);
   db.messages = db.messages.slice(0, 1000);
   writeDb(db);
+  postWebhook(db.integrations?.googleSheetsWebhook || db.integrations?.zapierWebhook || db.integrations?.makeWebhook, { event: 'message.created', message: saved });
 }
 function sleep(ms) { return new Promise(resolve => setTimeout(resolve, ms)); }
 
@@ -164,7 +176,22 @@ app.get('/qr.png', (req, res) => {
 });
 
 app.get('/api/messages', requireAuth, (req, res) => res.json({ ok: true, messages: readDb().messages }));
-app.get('/api/contacts', requireAuth, (req, res) => res.json({ ok: true, contacts: Object.values(readDb().contacts) }));
+app.get('/api/contacts', requireAuth, (req, res) => {
+  const db = readDb();
+  let contacts = Object.values(db.contacts);
+  if (req.query.status) contacts = contacts.filter(c => c.status === req.query.status);
+  if (req.query.tag) contacts = contacts.filter(c => (c.tags || []).includes(req.query.tag));
+  if (req.query.q) { const q = String(req.query.q).toLowerCase(); contacts = contacts.filter(c => JSON.stringify(c).toLowerCase().includes(q)); }
+  res.json({ ok: true, contacts });
+});
+app.get('/api/contacts.csv', requireAuth, (req, res) => {
+  const rows = Object.values(readDb().contacts);
+  const headers = ['phone','name','status','tags','source','value','nextFollowUpAt','notes','lastMessage','updatedAt'];
+  const csv = [headers.join(','), ...rows.map(c => headers.map(h => csvEscape(Array.isArray(c[h]) ? c[h].join('|') : c[h])).join(','))].join('\n');
+  res.setHeader('content-type', 'text/csv');
+  res.setHeader('content-disposition', 'attachment; filename=contacts.csv');
+  res.send(csv);
+});
 app.post('/api/contacts', requireAuth, (req, res) => {
   try {
     const id = normalizeJid(req.body.jid || req.body.phone || req.body.to);
@@ -176,6 +203,25 @@ app.delete('/api/contacts/:jid', requireAuth, (req, res) => {
   delete db.contacts[normalizeJid(req.params.jid)];
   writeDb(db);
   res.json({ ok: true });
+});
+app.get('/api/followups', requireAuth, (req, res) => {
+  const db = readDb();
+  const contacts = Object.values(db.contacts).filter(c => c.nextFollowUpAt).sort((a,b) => String(a.nextFollowUpAt).localeCompare(String(b.nextFollowUpAt)));
+  res.json({ ok: true, followUps: contacts });
+});
+app.post('/api/followups', requireAuth, (req, res) => {
+  try {
+    const id = normalizeJid(req.body.jid || req.body.phone || req.body.to);
+    const contact = upsertContact(id, { nextFollowUpAt: req.body.nextFollowUpAt || req.body.date, followUpNote: req.body.note || req.body.followUpNote || '' });
+    res.json({ ok: true, contact });
+  } catch (e) { res.status(400).json({ ok: false, error: e.message }); }
+});
+app.get('/api/integrations', requireAuth, (req, res) => res.json({ ok: true, integrations: readDb().integrations }));
+app.put('/api/integrations', requireAuth, (req, res) => {
+  const db = readDb();
+  db.integrations = { ...db.integrations, ...req.body };
+  writeDb(db);
+  res.json({ ok: true, integrations: db.integrations });
 });
 app.get('/api/automations', requireAuth, (req, res) => res.json({ ok: true, automations: readDb().automations }));
 app.put('/api/automations', requireAuth, (req, res) => {

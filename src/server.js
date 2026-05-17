@@ -20,7 +20,7 @@ const APP_NAME = process.env.APP_NAME || 'WP Automation by Ritik';
 const BUSINESS_NAME = process.env.BUSINESS_NAME || 'Your Business';
 const WELCOME_MESSAGE = process.env.WELCOME_MESSAGE || 'Hi! Thanks for messaging us. How can we help you today?';
 
-const DATA_DIR = path.join(process.cwd(), 'data');
+const DATA_DIR = process.env.DATA_DIR || path.join(process.env.HOME || process.cwd(), '.wp-automation-by-ritik');
 const AUTH_DIR = path.join(DATA_DIR, 'auth');
 const DB_FILE = path.join(DATA_DIR, 'crm.json');
 fs.mkdirSync(DATA_DIR, { recursive: true });
@@ -166,7 +166,7 @@ app.use(express.json({ limit: '15mb' }));
 app.use(express.urlencoded({ extended: true }));
 app.use(express.static(path.join(__dirname, '..', 'public')));
 
-app.get('/health', (req, res) => res.json({ ok: true, app: APP_NAME, connection, startedAt, timestamp: now() }));
+app.get('/health', (req, res) => res.json({ ok: true, app: APP_NAME, connection, dataDir: DATA_DIR, startedAt, timestamp: now() }));
 app.get('/api/status', requireAuth, (req, res) => res.json({ ok: true, connection, qrAvailable: !!qrDataUrl, lastError, startedAt }));
 app.get('/qr.png', (req, res) => {
   if (!qrDataUrl) return res.status(404).json({ ok: false, error: 'QR not available', connection });

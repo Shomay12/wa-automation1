@@ -18,7 +18,7 @@ A low-cost WhatsApp Automation/CRM backend designed for **Hostinger Node.js host
   - keyword auto-replies
   - office-hours fallback
 - Broadcast endpoint with rate limiting
-- File-based JSON storage for cheap hosting
+- Persistent file-based JSON storage for cheap hosting
 - Hostinger-compatible Node.js app structure
 - No browser/Chromium dependency
 
@@ -43,6 +43,7 @@ Open <http://localhost:3000>, scan the QR from WhatsApp → Linked devices.
 4. Add environment variable:
    ```text
    API_KEY=your-long-secret-key
+   DATA_DIR=/home/YOUR_HOSTINGER_USER/.wp-automation-by-ritik
    ```
 5. Run install/build from Hostinger panel if prompted:
    ```bash
@@ -156,3 +157,19 @@ PUT /api/integrations
 ```
 
 Whenever a contact or message is created/updated, the app POSTs an event to the configured webhook.
+
+## Persistent WhatsApp login on Hostinger
+
+WhatsApp QR login credentials are stored in `DATA_DIR`. On Hostinger, keep this outside the Git deployment folder so redeploys do not delete the WhatsApp session.
+
+Recommended env variable:
+
+```text
+DATA_DIR=/home/YOUR_HOSTINGER_USER/.wp-automation-by-ritik
+```
+
+If you do not set it, the app automatically uses:
+
+```text
+$HOME/.wp-automation-by-ritik
+```

@@ -16,7 +16,7 @@ const {
 const app = express();
 const PORT = process.env.PORT || 3000;
 const API_KEY = process.env.API_KEY || 'change-this-long-random-key';
-const APP_NAME = process.env.APP_NAME || 'Forge WhatsApp CRM';
+const APP_NAME = process.env.APP_NAME || 'WP Automation by Ritik';
 const BUSINESS_NAME = process.env.BUSINESS_NAME || 'Your Business';
 const WELCOME_MESSAGE = process.env.WELCOME_MESSAGE || 'Hi! Thanks for messaging us. How can we help you today?';
 

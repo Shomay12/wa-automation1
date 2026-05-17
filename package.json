@@ -1,5 +1,5 @@
 {
-  "name": "forge-whatsapp-crm",
+  "name": "wp-automation-by-ritik",
   "version": "1.0.0",
   "description": "Low-cost WhatsApp automation CRM for Hostinger Node.js hosting using QR login and Baileys.",
   "main": "src/server.js",

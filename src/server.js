@@ -458,6 +458,7 @@ let connection = 'starting';
 let qrRaw = null;
 let qrDataUrl = null;
 let lastError = null;
+let qrUpdatedAt = null;
 let startedAt = now();
 let reconnectTimer = null;
 
@@ -567,8 +568,6 @@ async function runAutomations(jid, text, previousContact = null) {
 async function startWhatsApp() {
   clearTimeout(reconnectTimer);
   connection = 'starting';
-  qrRaw = null;
-  qrDataUrl = null;
   const { state, saveCreds } = await useMultiFileAuthState(AUTH_DIR);
   const { version } = await fetchLatestBaileysVersion();
 
@@ -585,6 +584,7 @@ async function startWhatsApp() {
     if (qr) {
       qrRaw = qr;
       qrDataUrl = await QRCode.toDataURL(qr, { width: 460, margin: 2, errorCorrectionLevel: 'M' });
+      qrUpdatedAt = now();
       connection = 'qr';
     }
     if (state) connection = state;
@@ -592,7 +592,7 @@ async function startWhatsApp() {
     if (state === 'close') {
       const code = lastDisconnect?.error?.output?.statusCode;
       lastError = lastDisconnect?.error?.message || String(lastDisconnect?.error || 'Disconnected');
-      if (code !== DisconnectReason.loggedOut) reconnectTimer = setTimeout(() => startWhatsApp().catch(console.error), 2200);
+      if (code !== DisconnectReason.loggedOut) reconnectTimer = setTimeout(() => startWhatsApp().catch(console.error), 5000);
     }
   });
 
@@ -625,7 +625,7 @@ app.use(express.urlencoded({ extended: true }));
 app.use(express.static(path.join(__dirname, '..', 'public')));
 
 app.get('/health', (req, res) => res.json({ ok: true, app: APP_NAME, connection, dataDir: DATA_DIR, startedAt, timestamp: now() }));
-app.get('/api/status', requireAuth, (req, res) => { const db = readDb(); res.json({ ok: true, connection, qrAvailable: !!qrDataUrl, lastError, startedAt, automations: db.automations?.length || 0, activeConversations: Object.keys(db.conversations || {}).length, hasSocket: !!sock }); });
+app.get('/api/status', requireAuth, (req, res) => { const db = readDb(); res.json({ ok: true, connection, qrAvailable: !!qrDataUrl, qrUpdatedAt, lastError, startedAt, automations: db.automations?.length || 0, activeConversations: Object.keys(db.conversations || {}).length, hasSocket: !!sock }); });
 app.get('/qr.png', (req, res) => {
   if (!qrDataUrl) return res.status(404).json({ ok: false, error: 'QR not available', connection });
   const img = Buffer.from(qrDataUrl.replace(/^data:image\/png;base64,/, ''), 'base64');

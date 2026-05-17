@@ -11,7 +11,7 @@
 <body>
 <header><div class="wrap"><h1>WP Automation by Ritik 🛠️</h1><p>WhatsApp-first CRM on Hostinger: capture leads, organize conversations, automate replies, follow up, and run campaigns.</p></div></header>
 <main class="wrap">
-  <div class="tabs"><button class="active" onclick="tab('overview',this)">Overview</button><button onclick="tab('leads',this)">Leads</button><button onclick="tab('pipeline',this)">Pipeline</button><button onclick="tab('campaigns',this)">Campaigns</button><button onclick="tab('templates',this)">Templates</button><button onclick="tab('settings',this)">Settings</button><button onclick="location.href='/docs.html'">Docs</button></div>
+  <div class="tabs"><button class="active" onclick="tab('overview',this)">Overview</button><button onclick="tab('leads',this)">Leads</button><button onclick="tab('pipeline',this)">Pipeline</button><button onclick="tab('campaigns',this)">Campaigns</button><button onclick="tab('templates',this)">Templates</button><button onclick="tab('flows',this)">Flows</button><button onclick="tab('settings',this)">Settings</button><button onclick="location.href='/docs.html'">Docs</button></div>
 
   <section id="overview" class="page grid">
     <div class="card span4"><h2>API Key</h2><input id="apiKey" type="password" placeholder="API_KEY"><button onclick="saveKey()">Save Key</button></div>
@@ -38,6 +38,8 @@
     <div class="card span7"><h2>Templates</h2><div id="templatesList" class="list"></div></div>
   </section>
 
+  <section id="flows" class="page hidden"><div class="card"><h2>Professional Conversation Flows</h2><p>These flows collect details step-by-step like a SaaS automation bot. Example: customer says 'book hotel' → bot asks name, date, time, guests, phone → saves lead.</p><div id="flowsList" class="list"></div></div></section>
+
   <section id="settings" class="page grid hidden">
     <div class="card span6"><h2>Business Preset</h2><p>Choose business type. It will auto-load useful replies, templates, tags and customer flow.</p><select id="presetSelect"></select><label><input id="keepExistingPreset" type="checkbox" checked> Keep existing templates/replies</label><br><button onclick="applyPreset()">Apply Business Preset</button><pre id="presetOut"></pre></div>
     <div class="card span6"><h2>Google Sheets - Easy Link</h2><p>No Apps Script needed. Copy a formula, paste into Google Sheets cell A1, and it will pull CRM data.</p><button onclick="loadSheetLinks()">Generate Sheet Links</button><pre id="sheetLinksOut"></pre></div><div class="card span6"><h2>Advanced Integrations</h2><p>Optional: paste Google Sheets Apps Script / Zapier / Make webhook URL. New messages and contact updates will be posted there.</p><input id="googleSheetsWebhook" placeholder="Google Sheets webhook"><input id="zapierWebhook" placeholder="Zapier webhook"><input id="makeWebhook" placeholder="Make webhook"><button onclick="saveIntegrations()">Save Integrations</button><pre id="intOut"></pre></div>
@@ -59,6 +61,7 @@ function renderPipeline(){const statuses=['new','contacted','qualified','won','l
 async function sendMsg(){try{sendOut.textContent='Sending...';sendOut.textContent=JSON.stringify(await api('/api/send',{method:'POST',body:JSON.stringify({to:sendTo.value,message:sendText.value})}),null,2);loadAll()}catch(e){sendOut.textContent=e.message}}
 async function saveLead(){try{const body={phone:leadPhone.value,name:leadName.value,status:leadStatus.value,tags:leadTags.value.split(',').map(x=>x.trim()).filter(Boolean),source:leadSource.value,value:leadValue.value,nextFollowUpAt:leadFollow.value,notes:leadNotes.value};leadOut.textContent=JSON.stringify(await api('/api/contacts',{method:'POST',body:JSON.stringify(body)}),null,2);loadAll()}catch(e){leadOut.textContent=e.message}}
 async function exportCsv(){const r=await fetch('/api/contacts.csv',{headers:{'x-api-key':key}});const t=await r.text();const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([t],{type:'text/csv'}));a.download='contacts.csv';a.click()}
+async function loadFlows(){try{const {flows}=await api('/api/flows');flowsList.innerHTML=flows.map(f=>`<div class="item"><b>${f.name}</b><p>Triggers: ${f.intents.join(', ')}</p><small>Steps: ${f.steps.map(s=>s.key).join(' → ')}</small></div>`).join('')}catch(e){if(window.flowsList)flowsList.innerHTML='<p>'+e.message+'</p>'}}
 async function loadPresets(){try{const r=await api('/api/presets');presets=r.presets;presetSelect.innerHTML=presets.map(p=>`<option value="${p.id}">${p.name}</option>`).join('')}catch(e){}}
 async function applyPreset(){try{presetOut.textContent=JSON.stringify(await api('/api/presets/apply',{method:'POST',body:JSON.stringify({preset:presetSelect.value,keepExisting:keepExistingPreset.checked})}),null,2);loadAll()}catch(e){presetOut.textContent=e.message}}
 async function loadTemplates(){try{const r=await api('/api/templates');templates=r.templates;templatesList.innerHTML=templates.map(t=>`<div class="item"><b>${t.name}</b><p>${t.text}</p></div>`).join('');campTemplate.innerHTML='<option value="">No template</option>'+templates.map(t=>`<option value="${t.id}">${t.name}</option>`).join('')}catch(e){}}
@@ -70,7 +73,7 @@ async function loadIntegrations(){try{const {integrations:i}=await api('/api/int
 async function saveIntegrations(){try{intOut.textContent=JSON.stringify(await api('/api/integrations',{method:'PUT',body:JSON.stringify({googleSheetsWebhook:googleSheetsWebhook.value,zapierWebhook:zapierWebhook.value,makeWebhook:makeWebhook.value})}),null,2)}catch(e){intOut.textContent=e.message}}
 async function saveTask(){try{await api('/api/tasks',{method:'POST',body:JSON.stringify({title:taskTitle.value,phone:taskPhone.value,dueAt:taskDue.value})});loadTasks()}catch(e){}}
 async function loadTasks(){try{const {tasks:t}=await api('/api/tasks');tasks.innerHTML=t.map(x=>`<div class="item"><b>${x.title}</b><br><small>${x.phone} · ${x.dueAt}</small></div>`).join('')||'<p>No tasks.</p>'}catch(e){}}
-async function reconnect(){await api('/api/reconnect',{method:'POST'});setTimeout(loadStatus,1500)}function loadAll(){loadStatus();loadAnalytics();loadContacts();loadMessages();loadFollowups();loadPresets();loadTemplates();loadCampaigns();loadIntegrations();loadTasks()}loadAll();setInterval(loadStatus,5000);
+async function reconnect(){await api('/api/reconnect',{method:'POST'});setTimeout(loadStatus,1500)}function loadAll(){loadStatus();loadAnalytics();loadFlows();loadContacts();loadMessages();loadFollowups();loadPresets();loadTemplates();loadCampaigns();loadIntegrations();loadTasks()}loadAll();setInterval(loadStatus,5000);
 </script>
 </body>
 </html>

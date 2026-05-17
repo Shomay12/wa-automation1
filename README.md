@@ -292,3 +292,21 @@ SHEET_TOKEN=separate-secret-for-sheets
 ```
 
 If `SHEET_TOKEN` is not set, the app uses `API_KEY` for the sheet links.
+
+## Professional conversation flows
+
+The bot includes SaaS-style step-by-step flows, not only simple keyword replies.
+
+Examples:
+
+- Customer: `book hotel` / `book table` → bot asks name, date, time, guests, phone → saves booking lead.
+- Customer: `appointment` → bot asks patient name, age, concern, date, time → saves clinic lead.
+- Customer: `demo` → bot asks student name, class, subject, time → saves tutor lead.
+- Customer: `site visit` → bot asks location, budget, date, phone → saves property lead.
+- Customer: `order` → bot asks product, quantity, address, phone → saves order lead.
+
+API:
+
+```http
+GET /api/flows
+```

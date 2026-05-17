@@ -262,3 +262,33 @@ Each preset includes welcome messages, keyword replies, and reusable templates. 
 ```text
 {{name}}, {{phone}}, {{business}}
 ```
+
+## One-link Google Sheets sync (no Apps Script)
+
+For non-technical users, the easiest Google Sheets integration is the built-in CSV feed.
+
+Dashboard:
+
+```text
+Settings → Google Sheets - Easy Link → Generate Sheet Links
+```
+
+Then copy the formula into Google Sheets cell A1:
+
+```text
+=IMPORTDATA("https://your-app.com/sheets/contacts.csv?token=YOUR_TOKEN")
+```
+
+Messages feed:
+
+```text
+=IMPORTDATA("https://your-app.com/sheets/messages.csv?token=YOUR_TOKEN")
+```
+
+Optional env variable:
+
+```text
+SHEET_TOKEN=separate-secret-for-sheets
+```
+
+If `SHEET_TOKEN` is not set, the app uses `API_KEY` for the sheet links.

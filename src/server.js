@@ -19,6 +19,7 @@ const API_KEY = process.env.API_KEY || 'change-this-long-random-key';
 const APP_NAME = process.env.APP_NAME || 'WP Automation by Ritik';
 const BUSINESS_NAME = process.env.BUSINESS_NAME || 'Your Business';
 const WELCOME_MESSAGE = process.env.WELCOME_MESSAGE || 'Hi! Thanks for messaging us. How can we help you today?';
+const SHEET_TOKEN = process.env.SHEET_TOKEN || API_KEY;
 
 const DATA_DIR = process.env.DATA_DIR || path.join(process.env.HOME || process.cwd(), '.wp-automation-by-ritik');
 const AUTH_DIR = path.join(DATA_DIR, 'auth');
@@ -174,6 +175,11 @@ function requireAuth(req, res, next) {
   if (supplied === API_KEY) return next();
   return res.status(401).json({ ok: false, error: 'Unauthorized' });
 }
+function requireSheetToken(req, res, next) {
+  const supplied = req.query.token || req.headers['x-sheet-token'];
+  if (supplied === SHEET_TOKEN || supplied === API_KEY) return next();
+  return res.status(401).send('Unauthorized');
+}
 function upsertContact(jid, patch = {}) {
   const db = readDb();
   const existing = db.contacts[jid] || { jid, phone: cleanPhone(jid), status: 'new', tags: [], notes: '', value: '', source: 'whatsapp', nextFollowUpAt: '', createdAt: now() };
@@ -305,6 +311,32 @@ app.get('/qr.png', (req, res) => {
   const img = Buffer.from(qrDataUrl.replace(/^data:image\/png;base64,/, ''), 'base64');
   res.writeHead(200, { 'Content-Type': 'image/png', 'Content-Length': img.length });
   res.end(img);
+});
+
+
+app.get('/sheets/contacts.csv', requireSheetToken, (req, res) => {
+  const rows = Object.values(readDb().contacts);
+  const headers = ['phone','name','status','tags','source','value','nextFollowUpAt','notes','lastMessage','updatedAt'];
+  const csv = [headers.join(','), ...rows.map(c => headers.map(h => csvEscape(Array.isArray(c[h]) ? c[h].join('|') : c[h])).join(','))].join('\n');
+  res.setHeader('content-type', 'text/csv; charset=utf-8');
+  res.send(csv);
+});
+app.get('/sheets/messages.csv', requireSheetToken, (req, res) => {
+  const rows = readDb().messages;
+  const headers = ['timestamp','phone','fromMe','text','type','id'];
+  const csv = [headers.join(','), ...rows.map(m => headers.map(h => csvEscape(m[h])).join(','))].join('\n');
+  res.setHeader('content-type', 'text/csv; charset=utf-8');
+  res.send(csv);
+});
+app.get('/api/sheets-links', requireAuth, (req, res) => {
+  const base = `${req.protocol}://${req.get('host')}`;
+  res.json({
+    ok: true,
+    contactsCsv: `${base}/sheets/contacts.csv?token=${encodeURIComponent(SHEET_TOKEN)}`,
+    messagesCsv: `${base}/sheets/messages.csv?token=${encodeURIComponent(SHEET_TOKEN)}`,
+    contactsFormula: `=IMPORTDATA("${base}/sheets/contacts.csv?token=${SHEET_TOKEN}")`,
+    messagesFormula: `=IMPORTDATA("${base}/sheets/messages.csv?token=${SHEET_TOKEN}")`
+  });
 });
 
 app.get('/api/messages', requireAuth, (req, res) => res.json({ ok: true, messages: readDb().messages }));

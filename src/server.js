@@ -216,8 +216,15 @@ const CONVERSATION_FLOWS = {
   }
 };
 function detectFlow(text) {
-  const lower = String(text || '').toLowerCase();
-  return Object.entries(CONVERSATION_FLOWS).find(([_, flow]) => flow.intents.some(i => lower.includes(i)))?.[0] || null;
+  const lower = normalizeText(text);
+  const direct = Object.entries(CONVERSATION_FLOWS).find(([_, flow]) => flow.intents.some(i => lower.includes(normalizeText(i))))?.[0];
+  if (direct) return direct;
+  if ((lower.includes('book') || lower.includes('booking') || lower.includes('reserve')) && (lower.includes('hotel') || lower.includes('room') || lower.includes('table') || lower.includes('restaurant'))) return 'hotel_booking';
+  if (lower.includes('appointment') || lower.includes('doctor') || lower.includes('clinic')) return 'clinic_appointment';
+  if (lower.includes('demo') || lower.includes('class') || lower.includes('tuition') || lower.includes('course')) return 'tutor_demo';
+  if (lower.includes('property') || lower.includes('flat') || lower.includes('site visit') || lower.includes('rent') || lower.includes('buy')) return 'property_visit';
+  if (lower.includes('order') || lower.includes('catalog') || lower.includes('product') || lower.includes('support')) return 'product_order';
+  return null;
 }
 function fillTemplate(text, data = {}) {
   return String(text || '').replace(/{{\s*(\w+)\s*}}/g, (_, k) => data[k] || '');
@@ -289,6 +296,34 @@ function normalizeJid(input) {
   return `${digits}@s.whatsapp.net`;
 }
 function cleanPhone(jid) { return String(jid || '').replace('@s.whatsapp.net', '').replace('@g.us', ''); }
+function extractText(message = {}) {
+  const m = message.message || {};
+  const content = m.ephemeralMessage?.message || m.viewOnceMessage?.message || m.viewOnceMessageV2?.message || m;
+  return (
+    content.conversation ||
+    content.extendedTextMessage?.text ||
+    content.imageMessage?.caption ||
+    content.videoMessage?.caption ||
+    content.buttonsResponseMessage?.selectedDisplayText ||
+    content.buttonsResponseMessage?.selectedButtonId ||
+    content.listResponseMessage?.title ||
+    content.listResponseMessage?.singleSelectReply?.selectedRowId ||
+    content.templateButtonReplyMessage?.selectedDisplayText ||
+    content.templateButtonReplyMessage?.selectedId ||
+    ''
+  ).trim();
+}
+function shouldIgnoreJid(jid = '') {
+  return jid === 'status@broadcast' || jid.endsWith('@newsletter') || jid.endsWith('@broadcast');
+}
+function normalizeText(text = '') {
+  return String(text).toLowerCase().replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
+}
+function isGreeting(text = '') {
+  const clean = normalizeText(text);
+  return ['hi','hello','hey','hii','hlo','namaste','good morning','good evening','good afternoon'].some(k => clean === k || clean.startsWith(k + ' '));
+}
+
 function csvEscape(value) { return '"' + String(value ?? '').replace(/"/g, '""') + '"'; }
 async function postWebhook(url, payload) {
   if (!url) return;
@@ -378,8 +413,8 @@ async function runAutomations(jid, text, previousContact = null) {
     }
     if (rule.type === 'greeting') {
       const keys = rule.keywords || ['hi', 'hello', 'hey'];
-      const clean = lower.replace(/[^a-z0-9 ]/g, '').trim();
-      if (keys.some(k => clean === String(k).toLowerCase() || clean.startsWith(String(k).toLowerCase() + ' '))) {
+      const clean = normalizeText(text);
+      if (isGreeting(text) || keys.some(k => clean === normalizeText(k) || clean.startsWith(normalizeText(k) + ' '))) {
         await sendText(jid, renderTemplate(rule.message, contact));
         upsertContact(jid, { lastAutoReplyAt: now() });
         return;
@@ -429,16 +464,16 @@ async function startWhatsApp() {
   sock.ev.on('messages.upsert', async ({ messages }) => {
     for (const m of messages || []) {
       const remoteJid = m.key?.remoteJid;
-      const text = m.message?.conversation || m.message?.extendedTextMessage?.text || m.message?.imageMessage?.caption || '';
-      if (!remoteJid || !text) continue;
+      const text = extractText(m);
+      if (!remoteJid || shouldIgnoreJid(remoteJid) || !text) continue;
       const fromMe = !!m.key?.fromMe;
       const existingContact = readDb().contacts[remoteJid] || {};
-      upsertContact(remoteJid, { lastMessage: text, lastDirection: fromMe ? 'outbound' : 'inbound' });
+      upsertContact(remoteJid, { lastMessage: text, lastDirection: fromMe ? 'outbound' : 'inbound', lastInboundAt: fromMe ? existingContact.lastInboundAt : now() });
       addMessage({ id: m.key?.id, jid: remoteJid, phone: cleanPhone(remoteJid), fromMe, text, type: 'text' });
       if (!fromMe) {
         handleConversationFlow(remoteJid, text).then(handled => {
           if (!handled) return runAutomations(remoteJid, text, existingContact);
-        }).catch(err => { lastError = err.message; });
+        }).catch(err => { lastError = err.stack || err.message; console.error('[AUTO_REPLY_ERROR]', err); });
       }
     }
   });
@@ -450,7 +485,7 @@ app.use(express.urlencoded({ extended: true }));
 app.use(express.static(path.join(__dirname, '..', 'public')));
 
 app.get('/health', (req, res) => res.json({ ok: true, app: APP_NAME, connection, dataDir: DATA_DIR, startedAt, timestamp: now() }));
-app.get('/api/status', requireAuth, (req, res) => res.json({ ok: true, connection, qrAvailable: !!qrDataUrl, lastError, startedAt }));
+app.get('/api/status', requireAuth, (req, res) => { const db = readDb(); res.json({ ok: true, connection, qrAvailable: !!qrDataUrl, lastError, startedAt, automations: db.automations?.length || 0, activeConversations: Object.keys(db.conversations || {}).length }); });
 app.get('/qr.png', (req, res) => {
   if (!qrDataUrl) return res.status(404).json({ ok: false, error: 'QR not available', connection });
   const img = Buffer.from(qrDataUrl.replace(/^data:image\/png;base64,/, ''), 'base64');

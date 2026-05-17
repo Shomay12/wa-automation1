@@ -256,6 +256,29 @@ function fillTemplate(text, data = {}) {
   return String(text || '').replace(/{{\s*(\w+)\s*}}/g, (_, k) => data[k] || '');
 }
 
+
+function parseDateText(input = '') {
+  const t = String(input).trim();
+  const dmy = t.match(/^([0-2]?\d|3[01])[\/-]([0]?\d|1[0-2])[\/-]((?:20)?\d\d)$/);
+  if (dmy) {
+    let day = parseInt(dmy[1],10), mon = parseInt(dmy[2],10), year = parseInt(dmy[3],10); if (year < 100) year += 2000;
+    const dt = new Date(year, mon-1, day);
+    if (dt.getFullYear()===year && dt.getMonth()===mon-1 && dt.getDate()===day) return `${year}-${String(mon).padStart(2,'0')}-${String(day).padStart(2,'0')}`;
+  }
+  const ymd = t.match(/^((?:20)?\d\d)[\/-]([0]?\d|1[0-2])[\/-]([0-2]?\d|3[01])$/);
+  if (ymd) {
+    let year = parseInt(ymd[1],10), mon = parseInt(ymd[2],10), day = parseInt(ymd[3],10); if (year < 100) year += 2000;
+    const dt = new Date(year, mon-1, day);
+    if (dt.getFullYear()===year && dt.getMonth()===mon-1 && dt.getDate()===day) return `${year}-${String(mon).padStart(2,'0')}-${String(day).padStart(2,'0')}`;
+  }
+  return null;
+}
+function parsePhoneText(input='') {
+  const digits = String(input).replace(/\D/g,'');
+  if (digits.length < 8 || digits.length > 15) return null;
+  return digits;
+}
+
 function parseTimeText(input = '') {
   const t = String(input).trim().toLowerCase();
   const m12 = t.match(/(1[0-2]|0?[1-9])(?::([0-5][0-9]))?\s*(am|pm)/);
@@ -321,8 +344,27 @@ async function handleConversationFlow(jid, text) {
         return true;
       }
       active.answers[step.key] = matched;
+    } else if (step.key === 'date') {
+      const d = parseDateText(text);
+      if (!d) {
+        await sendText(jid, 'Please enter a valid date in DD/MM/YYYY format, e.g. 25/05/2026.');
+        return true;
+      }
+      active.answers[step.key] = d;
+    } else if (step.key === 'phone') {
+      const ph = parsePhoneText(text);
+      if (!ph) {
+        await sendText(jid, 'Please enter a valid phone number with country code, e.g. 919876543210.');
+        return true;
+      }
+      active.answers[step.key] = ph;
     } else {
-      active.answers[step.key] = text.trim();
+      const val = text.trim();
+      if (val.length < 2) {
+        await sendText(jid, `Please enter a valid ${step.key}.`);
+        return true;
+      }
+      active.answers[step.key] = val;
     }
     active.stepIndex += 1;
     if (active.stepIndex < flow.steps.length) {

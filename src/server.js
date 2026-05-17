@@ -30,6 +30,13 @@ const defaultDb = () => ({
   contacts: {},
   messages: [],
   followUps: [],
+  templates: [
+    { id: 'welcome', name: 'Welcome', text: 'Hi {{name}}, thanks for contacting us. How can we help you today?' },
+    { id: 'followup', name: 'Follow-up', text: 'Hi {{name}}, just following up on your enquiry. Are you available for a quick chat?' },
+    { id: 'offer', name: 'Offer', text: 'Hi {{name}}, we have a special offer today. Reply YES to know more.' }
+  ],
+  campaigns: [],
+  tasks: [],
   integrations: { googleSheetsWebhook: '', zapierWebhook: '', makeWebhook: '' },
   automations: [
     { id: 'welcome', type: 'welcome', enabled: true, message: WELCOME_MESSAGE },
@@ -82,6 +89,26 @@ function addMessage(message) {
   postWebhook(db.integrations?.googleSheetsWebhook || db.integrations?.zapierWebhook || db.integrations?.makeWebhook, { event: 'message.created', message: saved });
 }
 function sleep(ms) { return new Promise(resolve => setTimeout(resolve, ms)); }
+function id(prefix='id') { return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2,8)}`; }
+function renderTemplate(text, contact = {}) {
+  return String(text || '').replace(/{{\s*(\w+)\s*}}/g, (_, key) => contact[key] || contact.phone || '');
+}
+function analytics(db) {
+  const contacts = Object.values(db.contacts);
+  const byStatus = contacts.reduce((a,c)=>{a[c.status||'new']=(a[c.status||'new']||0)+1;return a;},{});
+  const byTag = contacts.flatMap(c=>c.tags||[]).reduce((a,t)=>{a[t]=(a[t]||0)+1;return a;},{});
+  const today = new Date().toISOString().slice(0,10);
+  return {
+    contacts: contacts.length,
+    messages: db.messages.length,
+    inbound: db.messages.filter(m=>!m.fromMe).length,
+    outbound: db.messages.filter(m=>m.fromMe).length,
+    dueFollowUps: contacts.filter(c=>c.nextFollowUpAt && String(c.nextFollowUpAt).slice(0,10) <= today).length,
+    campaigns: db.campaigns.length,
+    byStatus,
+    byTag
+  };
+}
 
 let sock = null;
 let connection = 'starting';
@@ -229,6 +256,62 @@ app.put('/api/automations', requireAuth, (req, res) => {
   db.automations = Array.isArray(req.body.automations) ? req.body.automations : db.automations;
   writeDb(db);
   res.json({ ok: true, automations: db.automations });
+});
+
+app.get('/api/analytics', requireAuth, (req, res) => {
+  const db = readDb();
+  res.json({ ok: true, analytics: analytics(db) });
+});
+app.get('/api/templates', requireAuth, (req, res) => res.json({ ok: true, templates: readDb().templates }));
+app.post('/api/templates', requireAuth, (req, res) => {
+  const db = readDb();
+  const template = { id: req.body.id || id('tpl'), name: req.body.name || 'Untitled', text: req.body.text || '' };
+  db.templates = [template, ...db.templates.filter(t => t.id !== template.id)];
+  writeDb(db);
+  res.json({ ok: true, template });
+});
+app.delete('/api/templates/:id', requireAuth, (req, res) => {
+  const db = readDb();
+  db.templates = db.templates.filter(t => t.id !== req.params.id);
+  writeDb(db);
+  res.json({ ok: true });
+});
+app.get('/api/tasks', requireAuth, (req, res) => res.json({ ok: true, tasks: readDb().tasks }));
+app.post('/api/tasks', requireAuth, (req, res) => {
+  const db = readDb();
+  const task = { id: req.body.id || id('task'), title: req.body.title || 'Follow up', phone: req.body.phone || '', dueAt: req.body.dueAt || req.body.date || '', done: !!req.body.done, createdAt: now() };
+  db.tasks = [task, ...db.tasks.filter(t => t.id !== task.id)];
+  writeDb(db);
+  res.json({ ok: true, task });
+});
+app.put('/api/tasks/:id', requireAuth, (req, res) => {
+  const db = readDb();
+  db.tasks = db.tasks.map(t => t.id === req.params.id ? { ...t, ...req.body, updatedAt: now() } : t);
+  writeDb(db);
+  res.json({ ok: true, tasks: db.tasks });
+});
+app.get('/api/campaigns', requireAuth, (req, res) => res.json({ ok: true, campaigns: readDb().campaigns }));
+app.post('/api/campaigns', requireAuth, async (req, res) => {
+  const db = readDb();
+  const contacts = Object.values(db.contacts);
+  let recipients = Array.isArray(req.body.recipients) ? req.body.recipients : [];
+  if (!recipients.length && req.body.tag) recipients = contacts.filter(c => (c.tags || []).includes(req.body.tag)).map(c => c.jid);
+  if (!recipients.length && req.body.status) recipients = contacts.filter(c => c.status === req.body.status).map(c => c.jid);
+  const template = db.templates.find(t => t.id === req.body.templateId);
+  const rawMessage = req.body.message || template?.text || '';
+  const delayMs = Math.max(Number(req.body.delayMs || 3000), 1500);
+  const campaign = { id: id('camp'), name: req.body.name || 'Campaign', createdAt: now(), recipients: recipients.length, sent: 0, failed: 0, results: [] };
+  db.campaigns.unshift(campaign); writeDb(db);
+  for (const to of recipients) {
+    try {
+      const target = normalizeJid(to); const contact = readDb().contacts[target] || { phone: cleanPhone(target) };
+      const result = await sendText(target, renderTemplate(rawMessage, contact));
+      campaign.sent++; campaign.results.push({ to: target, ok: true, id: result.id });
+    } catch (e) { campaign.failed++; campaign.results.push({ to, ok: false, error: e.message }); }
+    const latest = readDb(); latest.campaigns = latest.campaigns.map(c => c.id === campaign.id ? campaign : c); writeDb(latest);
+    await sleep(delayMs);
+  }
+  res.json({ ok: true, campaign });
 });
 app.post('/api/send', requireAuth, async (req, res) => {
   try { res.json({ ok: true, result: await sendText(req.body.to || req.body.phone || req.body.jid, req.body.message || req.body.text) }); }

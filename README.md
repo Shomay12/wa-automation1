@@ -173,3 +173,55 @@ If you do not set it, the app automatically uses:
 ```text
 $HOME/.wp-automation-by-ritik
 ```
+
+## Advanced CRM features
+
+The dashboard now includes multiple business sections:
+
+- **Overview**: WhatsApp status, QR, quick send, analytics, recent messages, due follow-ups.
+- **Leads**: add/edit contacts with name, status, tags, source, value, notes, next follow-up.
+- **Pipeline**: kanban-style lead status board: new, contacted, qualified, won, lost.
+- **Campaigns**: send broadcasts by tag/status/all contacts, use templates, delay messages, and store campaign history.
+- **Templates**: reusable WhatsApp message templates with variables like `{{name}}` and `{{phone}}`.
+- **Settings**: Google Sheets/Zapier/Make webhook integration and task reminders.
+
+### Analytics
+
+```http
+GET /api/analytics
+```
+
+### Templates
+
+```http
+GET /api/templates
+POST /api/templates
+{
+  "name": "Demo Follow-up",
+  "text": "Hi {{name}}, are you available for a demo today?"
+}
+```
+
+### Campaigns
+
+```http
+POST /api/campaigns
+{
+  "name": "Offer campaign",
+  "tag": "lead",
+  "templateId": "offer",
+  "delayMs": 3000
+}
+```
+
+### Tasks
+
+```http
+GET /api/tasks
+POST /api/tasks
+{
+  "title": "Call lead",
+  "phone": "919876543210",
+  "dueAt": "2026-05-18 11:00"
+}
+```

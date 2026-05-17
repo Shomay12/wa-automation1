@@ -263,9 +263,9 @@ Each preset includes welcome messages, keyword replies, and reusable templates. 
 {{name}}, {{phone}}, {{business}}
 ```
 
-## One-link Google Sheets sync (no Apps Script)
+## Google Sheets Auto-Sync Link (no Apps Script, no OAuth)
 
-For non-technical users, the easiest Google Sheets integration is the built-in CSV feed.
+For non-technical users, this is the recommended integration. They only copy one formula from the dashboard and paste it into Google Sheets cell A1. Google Sheets automatically creates the table columns and pulls updated CRM rows.
 
 Dashboard:
 
@@ -311,35 +311,14 @@ API:
 GET /api/flows
 ```
 
-## Google Sheets OAuth - Pro integration
+### What users do
 
-This is the professional method used by SaaS apps.
+1. Open dashboard → **Settings**.
+2. Click **Generate Google Sheet Formula**.
+3. Open a new Google Sheet.
+4. Paste the Contacts formula into cell `A1`.
+5. Optional: create a second tab and paste the Messages formula into cell `A1`.
 
-User flow:
+Google Sheets will show table headers automatically and refresh the data periodically. No Google Cloud setup, no OAuth, no Apps Script.
 
-1. User opens dashboard.
-2. Goes to **Settings → Google Sheets OAuth - Pro**.
-3. Clicks **Connect Google Sheets**.
-4. Logs into Google and allows Sheets access.
-5. App creates a spreadsheet named `WP Automation by Ritik CRM` with `Contacts` and `Messages` tabs.
-6. New data can be synced with **Sync Now** and future contact/message events can be pushed.
-
-Required env variables:
-
-```text
-GOOGLE_CLIENT_ID=your-google-oauth-client-id
-GOOGLE_CLIENT_SECRET=your-google-oauth-client-secret
-GOOGLE_REDIRECT_URI=https://your-hostinger-domain.com/oauth/google/callback
-```
-
-Google Cloud setup:
-
-1. Create Google Cloud project.
-2. Enable **Google Sheets API**.
-3. OAuth consent screen → External or Internal.
-4. Create OAuth Client ID → Web application.
-5. Add authorized redirect URI:
-   `https://your-hostinger-domain.com/oauth/google/callback`
-6. Put client ID/secret in Hostinger env.
-
-For public users, Google may require OAuth app verification. Keep the Easy Link method for beginners and OAuth for pro users.
+> Note: Google controls `IMPORTDATA` refresh timing. It is simple and automatic, but not instant real-time.

@@ -143,6 +143,115 @@ const BUSINESS_PRESETS = {
   }
 };
 
+
+const CONVERSATION_FLOWS = {
+  hotel_booking: {
+    name: 'Hotel / Table Booking',
+    intents: ['book hotel', 'hotel booking', 'room booking', 'book room', 'book table', 'table booking', 'reservation'],
+    tag: 'booking',
+    status: 'qualified',
+    steps: [
+      { key: 'name', question: 'Sure, I can help with booking. May I know your name?' },
+      { key: 'date', question: 'What date do you want to book for?' },
+      { key: 'time', question: 'What time should we reserve?' },
+      { key: 'people', question: 'For how many people/guests?' },
+      { key: 'phone', question: 'Please share your contact number for confirmation.' }
+    ],
+    complete: 'Thank you {{name}}! Your booking request for {{people}} guest(s) on {{date}} at {{time}} is saved. Our team will confirm shortly.'
+  },
+  clinic_appointment: {
+    name: 'Clinic Appointment',
+    intents: ['appointment', 'doctor appointment', 'book doctor', 'clinic appointment', 'consultation'],
+    tag: 'appointment',
+    status: 'qualified',
+    steps: [
+      { key: 'name', question: 'Sure, please share patient name.' },
+      { key: 'age', question: 'Patient age?' },
+      { key: 'concern', question: 'Please briefly describe the health concern.' },
+      { key: 'date', question: 'Preferred appointment date?' },
+      { key: 'time', question: 'Preferred time?' }
+    ],
+    complete: 'Thanks {{name}}. Your appointment request for {{date}} at {{time}} is saved. Clinic team will confirm shortly.'
+  },
+  tutor_demo: {
+    name: 'Tutor Demo Class',
+    intents: ['demo class', 'free demo', 'book demo', 'trial class', 'demo'],
+    tag: 'demo',
+    status: 'qualified',
+    steps: [
+      { key: 'name', question: 'Sure! Student name?' },
+      { key: 'class', question: 'Class/grade?' },
+      { key: 'subject', question: 'Subject needed?' },
+      { key: 'time', question: 'Preferred demo time?' }
+    ],
+    complete: 'Great {{name}}! Demo request for {{subject}} is saved. We will confirm the slot shortly.'
+  },
+  property_visit: {
+    name: 'Property Site Visit',
+    intents: ['site visit', 'property visit', 'visit property', 'buy property', 'rent property'],
+    tag: 'site-visit',
+    status: 'qualified',
+    steps: [
+      { key: 'name', question: 'Sure, please share your name.' },
+      { key: 'location', question: 'Preferred location?' },
+      { key: 'budget', question: 'Budget range?' },
+      { key: 'date', question: 'Preferred site visit date?' },
+      { key: 'phone', question: 'Contact number for advisor callback?' }
+    ],
+    complete: 'Thanks {{name}}. Your property requirement for {{location}} with budget {{budget}} is saved. Advisor will contact you.'
+  },
+  product_order: {
+    name: 'Product Order / Support',
+    intents: ['order', 'buy product', 'purchase', 'support', 'catalog'],
+    tag: 'order',
+    status: 'qualified',
+    steps: [
+      { key: 'name', question: 'Sure, your name please?' },
+      { key: 'product', question: 'Which product/service are you interested in?' },
+      { key: 'quantity', question: 'Quantity required?' },
+      { key: 'address', question: 'Delivery address or city?' },
+      { key: 'phone', question: 'Contact number for confirmation?' }
+    ],
+    complete: 'Thanks {{name}}. Your order enquiry for {{quantity}} x {{product}} is saved. Team will confirm shortly.'
+  }
+};
+function detectFlow(text) {
+  const lower = String(text || '').toLowerCase();
+  return Object.entries(CONVERSATION_FLOWS).find(([_, flow]) => flow.intents.some(i => lower.includes(i)))?.[0] || null;
+}
+function fillTemplate(text, data = {}) {
+  return String(text || '').replace(/{{\s*(\w+)\s*}}/g, (_, k) => data[k] || '');
+}
+async function handleConversationFlow(jid, text) {
+  const db = readDb();
+  const active = db.conversations[jid];
+  if (active && CONVERSATION_FLOWS[active.flowId]) {
+    const flow = CONVERSATION_FLOWS[active.flowId];
+    const step = flow.steps[active.stepIndex];
+    active.answers[step.key] = text.trim();
+    active.stepIndex += 1;
+    if (active.stepIndex < flow.steps.length) {
+      db.conversations[jid] = active; writeDb(db);
+      await sendText(jid, flow.steps[active.stepIndex].question);
+      return true;
+    }
+    delete db.conversations[jid]; writeDb(db);
+    const tags = Array.from(new Set([...(db.contacts[jid]?.tags || []), flow.tag]));
+    upsertContact(jid, { ...active.answers, tags, status: flow.status, notes: `${flow.name}: ${JSON.stringify(active.answers)}`, lastFlow: active.flowId });
+    await sendText(jid, fillTemplate(flow.complete, active.answers));
+    return true;
+  }
+  const flowId = detectFlow(text);
+  if (flowId) {
+    const flow = CONVERSATION_FLOWS[flowId];
+    db.conversations[jid] = { flowId, stepIndex: 0, answers: {}, startedAt: now() };
+    writeDb(db);
+    await sendText(jid, flow.steps[0].question);
+    return true;
+  }
+  return false;
+}
+
 const defaultDb = () => ({
   contacts: {},
   messages: [],
@@ -154,6 +263,7 @@ const defaultDb = () => ({
   ],
   campaigns: [],
   tasks: [],
+  conversations: {},
   integrations: { googleSheetsWebhook: '', zapierWebhook: '', makeWebhook: '' },
   automations: [
     { id: 'welcome', type: 'welcome', enabled: true, message: WELCOME_MESSAGE },
@@ -325,7 +435,11 @@ async function startWhatsApp() {
       const existingContact = readDb().contacts[remoteJid] || {};
       upsertContact(remoteJid, { lastMessage: text, lastDirection: fromMe ? 'outbound' : 'inbound' });
       addMessage({ id: m.key?.id, jid: remoteJid, phone: cleanPhone(remoteJid), fromMe, text, type: 'text' });
-      if (!fromMe) runAutomations(remoteJid, text, existingContact).catch(err => { lastError = err.message; });
+      if (!fromMe) {
+        handleConversationFlow(remoteJid, text).then(handled => {
+          if (!handled) return runAutomations(remoteJid, text, existingContact);
+        }).catch(err => { lastError = err.message; });
+      }
     }
   });
 }
@@ -431,6 +545,7 @@ app.get('/api/analytics', requireAuth, (req, res) => {
   res.json({ ok: true, analytics: analytics(db) });
 });
 
+app.get('/api/flows', requireAuth, (req, res) => res.json({ ok: true, flows: Object.entries(CONVERSATION_FLOWS).map(([id, f]) => ({ id, name: f.name, intents: f.intents, steps: f.steps })) }));
 app.get('/api/presets', requireAuth, (req, res) => res.json({ ok: true, presets: Object.entries(BUSINESS_PRESETS).map(([id, p]) => ({ id, name: p.name, tags: p.tags })) }));
 app.post('/api/presets/apply', requireAuth, (req, res) => {
   const presetId = req.body.preset || req.body.id;

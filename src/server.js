@@ -291,7 +291,7 @@ const defaultDb = () => ({
   automations: [
     { id: 'welcome', type: 'welcome', enabled: true, message: WELCOME_MESSAGE },
     { id: 'greeting', type: 'greeting', enabled: true, keywords: ['hi', 'hello', 'hey', 'hii', 'hlo', 'namaste'], message: WELCOME_MESSAGE },
-    { id: 'fallback', type: 'fallback', enabled: true, message: 'Thanks for your message. Our team will reply shortly. You can also type MENU, PRICE, DEMO, BOOK, or APPOINTMENT depending on your need.' },
+    { id: 'fallback', type: 'fallback', enabled: true, message: 'Thanks for your message. Please choose one option: BOOK, APPOINTMENT, DEMO, ORDER, or SUPPORT.' },
     { id: 'pricing', type: 'keyword', enabled: true, keyword: 'price', message: 'Please share your requirement and our team will send pricing shortly.' },
     { id: 'demo', type: 'keyword', enabled: true, keyword: 'demo', message: 'Sure — please share your preferred time for a demo.' }
   ],
@@ -389,6 +389,9 @@ function applyBotIntro(message, contact = {}) {
   const botName = db.settings?.botName || 'Assistant Bot';
   const base = renderTemplate(message, contact);
   if (!enabled) return base;
+  const last = contact?.lastAutoReplyAt ? new Date(contact.lastAutoReplyAt).getTime() : 0;
+  const shouldIntro = !last || (Date.now() - last > 12 * 60 * 60 * 1000);
+  if (!shouldIntro) return base;
   return `Hi${contact?.name ? ' ' + contact.name : ''}, I am ${botName} from ${db.settings?.businessName || BUSINESS_NAME}. ${base}`;
 }
 
@@ -675,6 +678,14 @@ app.post('/api/templates', requireAuth, (req, res) => {
   writeDb(db);
   res.json({ ok: true, template });
 });
+
+app.put('/api/templates/:id', requireAuth, (req, res) => {
+  const db = readDb();
+  db.templates = db.templates.map(t => t.id === req.params.id ? { ...t, name: req.body.name || t.name, text: req.body.text || t.text, updatedAt: now() } : t);
+  writeDb(db);
+  res.json({ ok: true, templates: db.templates });
+});
+
 app.delete('/api/templates/:id', requireAuth, (req, res) => {
   const db = readDb();
   db.templates = db.templates.filter(t => t.id !== req.params.id);

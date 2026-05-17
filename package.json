@@ -16,7 +16,7 @@
     "hostinger",
     "nodejs"
   ],
-  "author": "Ritik Jaiswal / Forge",
+  "author": "Ritik Jaiswal",
   "license": "MIT",
   "engines": {
     "node": ">=20"

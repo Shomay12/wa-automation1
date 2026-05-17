@@ -219,22 +219,22 @@ const CONVERSATION_FLOWS = {
 function mainMenuText() {
   return [
     'Please choose an option:',
-    '1) Booking',
-    '2) Appointment',
-    '3) Demo Class',
-    '4) Property Visit',
-    '5) Order/Support',
+    '• BOOK',
+    '• APPOINTMENT',
+    '• DEMO',
+    '• PROPERTY',
+    '• SUPPORT',
     '',
-    'Reply with number (1-5) or type keyword.'
+    'Reply with any one keyword above.'
   ].join('\n');
 }
 function mapNumericChoice(text='') {
   const t = normalizeText(text);
-  if (t === '1') return 'hotel_booking';
-  if (t === '2') return 'clinic_appointment';
-  if (t === '3') return 'tutor_demo';
-  if (t === '4') return 'property_visit';
-  if (t === '5') return 'product_order';
+  if (t === '1' || t === 'book' || t === 'booking') return 'hotel_booking';
+  if (t === '2' || t === 'appointment' || t === 'doctor') return 'clinic_appointment';
+  if (t === '3' || t === 'demo' || t === 'demo class') return 'tutor_demo';
+  if (t === '4' || t === 'property' || t === 'site visit') return 'property_visit';
+  if (t === '5' || t === 'support' || t === 'order') return 'product_order';
   return null;
 }
 

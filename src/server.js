@@ -239,7 +239,7 @@ async function handleConversationFlow(jid, text) {
     active.stepIndex += 1;
     if (active.stepIndex < flow.steps.length) {
       db.conversations[jid] = active; writeDb(db);
-      await sendText(jid, flow.steps[active.stepIndex].question);
+      await sendText(jid, applyBotIntro(flow.steps[active.stepIndex].question, active.answers));
       return true;
     }
     delete db.conversations[jid];
@@ -260,7 +260,7 @@ async function handleConversationFlow(jid, text) {
     writeDb(db);
     const tags = Array.from(new Set([...(db.contacts[jid]?.tags || []), flow.tag]));
     upsertContact(jid, { ...active.answers, tags, status: flow.status, notes: `${flow.name}: ${JSON.stringify(active.answers)}`, lastFlow: active.flowId, lastBookingId: booking.id });
-    await sendText(jid, fillTemplate(flow.complete, active.answers));
+    await sendText(jid, applyBotIntro(fillTemplate(flow.complete, active.answers), active.answers));
     return true;
   }
   const flowId = detectFlow(text);
@@ -268,7 +268,7 @@ async function handleConversationFlow(jid, text) {
     const flow = CONVERSATION_FLOWS[flowId];
     db.conversations[jid] = { flowId, stepIndex: 0, answers: {}, startedAt: now() };
     writeDb(db);
-    await sendText(jid, flow.steps[0].question);
+    await sendText(jid, applyBotIntro(flow.steps[0].question));
     return true;
   }
   return false;
@@ -295,7 +295,7 @@ const defaultDb = () => ({
     { id: 'pricing', type: 'keyword', enabled: true, keyword: 'price', message: 'Please share your requirement and our team will send pricing shortly.' },
     { id: 'demo', type: 'keyword', enabled: true, keyword: 'demo', message: 'Sure — please share your preferred time for a demo.' }
   ],
-  settings: { appName: APP_NAME, businessName: BUSINESS_NAME }
+  settings: { appName: APP_NAME, businessName: BUSINESS_NAME, botName: 'Assistant Bot', botIntroEnabled: true, tone: 'professional' }
 });
 
 function readDb() {
@@ -379,8 +379,19 @@ function id(prefix='id') { return `${prefix}_${Date.now()}_${Math.random().toStr
 function renderTemplate(text, contact = {}) {
   const db = readDb();
   const business = db.settings?.businessName || BUSINESS_NAME;
-  return String(text || '').replace(/{{\s*(\w+)\s*}}/g, (_, key) => key === 'business' ? business : (contact[key] || contact.phone || ''));
+  const botName = db.settings?.botName || 'Assistant Bot';
+  return String(text || '').replace(/{{\s*(\w+)\s*}}/g, (_, key) => key === 'business' ? business : (key === 'botName' ? botName : (contact[key] || contact.phone || '')));
 }
+
+function applyBotIntro(message, contact = {}) {
+  const db = readDb();
+  const enabled = db.settings?.botIntroEnabled !== false;
+  const botName = db.settings?.botName || 'Assistant Bot';
+  const base = renderTemplate(message, contact);
+  if (!enabled) return base;
+  return `Hi${contact?.name ? ' ' + contact.name : ''}, I am ${botName} from ${db.settings?.businessName || BUSINESS_NAME}. ${base}`;
+}
+
 function analytics(db) {
   const contacts = Object.values(db.contacts);
   const byStatus = contacts.reduce((a,c)=>{a[c.status||'new']=(a[c.status||'new']||0)+1;return a;},{});
@@ -425,7 +436,7 @@ async function runAutomations(jid, text, previousContact = null) {
   for (const rule of db.automations.filter(r => r.enabled)) {
     if (rule.type === 'fallback') { fallback = rule; continue; }
     if (rule.type === 'welcome' && !contact.welcomedAt) {
-      await sendText(jid, renderTemplate(rule.message, contact));
+      await sendText(jid, applyBotIntro(rule.message, contact));
       upsertContact(jid, { welcomedAt: now() });
       return;
     }
@@ -433,18 +444,18 @@ async function runAutomations(jid, text, previousContact = null) {
       const keys = rule.keywords || ['hi', 'hello', 'hey'];
       const clean = normalizeText(text);
       if (isGreeting(text) || keys.some(k => clean === normalizeText(k) || clean.startsWith(normalizeText(k) + ' '))) {
-        await sendText(jid, renderTemplate(rule.message, contact));
+        await sendText(jid, applyBotIntro(rule.message, contact));
         upsertContact(jid, { lastAutoReplyAt: now() });
         return;
       }
     }
     if (rule.type === 'keyword' && rule.keyword && lower.includes(String(rule.keyword).toLowerCase())) {
-      await sendText(jid, renderTemplate(rule.message, contact));
+      await sendText(jid, applyBotIntro(rule.message, contact));
       return;
     }
   }
   if (fallback) {
-    await sendText(jid, renderTemplate(fallback.message, contact));
+    await sendText(jid, applyBotIntro(fallback.message, contact));
     upsertContact(jid, { lastAutoReplyAt: now() });
   }
 }
@@ -592,6 +603,15 @@ app.post('/api/followups', requireAuth, (req, res) => {
     res.json({ ok: true, contact });
   } catch (e) { res.status(400).json({ ok: false, error: e.message }); }
 });
+
+app.get('/api/settings', requireAuth, (req, res) => res.json({ ok: true, settings: readDb().settings || {} }));
+app.put('/api/settings', requireAuth, (req, res) => {
+  const db = readDb();
+  db.settings = { ...(db.settings || {}), ...req.body, updatedAt: now() };
+  writeDb(db);
+  res.json({ ok: true, settings: db.settings });
+});
+
 app.get('/api/integrations', requireAuth, (req, res) => res.json({ ok: true, integrations: readDb().integrations }));
 app.put('/api/integrations', requireAuth, (req, res) => {
   const db = readDb();

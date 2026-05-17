@@ -242,9 +242,24 @@ async function handleConversationFlow(jid, text) {
       await sendText(jid, flow.steps[active.stepIndex].question);
       return true;
     }
-    delete db.conversations[jid]; writeDb(db);
+    delete db.conversations[jid];
+    const booking = {
+      id: id('booking'),
+      flowId: active.flowId,
+      type: flow.name,
+      jid,
+      phone: cleanPhone(jid),
+      name: active.answers.name || '',
+      date: active.answers.date || '',
+      time: active.answers.time || '',
+      status: 'new',
+      details: active.answers,
+      createdAt: now()
+    };
+    db.bookings = [booking, ...(db.bookings || [])].slice(0, 500);
+    writeDb(db);
     const tags = Array.from(new Set([...(db.contacts[jid]?.tags || []), flow.tag]));
-    upsertContact(jid, { ...active.answers, tags, status: flow.status, notes: `${flow.name}: ${JSON.stringify(active.answers)}`, lastFlow: active.flowId });
+    upsertContact(jid, { ...active.answers, tags, status: flow.status, notes: `${flow.name}: ${JSON.stringify(active.answers)}`, lastFlow: active.flowId, lastBookingId: booking.id });
     await sendText(jid, fillTemplate(flow.complete, active.answers));
     return true;
   }
@@ -271,6 +286,7 @@ const defaultDb = () => ({
   campaigns: [],
   tasks: [],
   conversations: {},
+  bookings: [],
   integrations: { googleSheetsWebhook: '', zapierWebhook: '', makeWebhook: '' },
   automations: [
     { id: 'welcome', type: 'welcome', enabled: true, message: WELCOME_MESSAGE },
@@ -377,6 +393,7 @@ function analytics(db) {
     outbound: db.messages.filter(m=>m.fromMe).length,
     dueFollowUps: contacts.filter(c=>c.nextFollowUpAt && String(c.nextFollowUpAt).slice(0,10) <= today).length,
     campaigns: db.campaigns.length,
+    bookings: (db.bookings || []).length,
     byStatus,
     byTag
   };
@@ -511,14 +528,25 @@ app.get('/sheets/messages.csv', requireSheetToken, (req, res) => {
   res.setHeader('content-type', 'text/csv; charset=utf-8');
   res.send(csv);
 });
+
+app.get('/sheets/bookings.csv', requireSheetToken, (req, res) => {
+  const rows = readDb().bookings || [];
+  const headers = ['createdAt','type','status','phone','name','date','time','details'];
+  const csv = [headers.join(','), ...rows.map(b => headers.map(h => csvEscape(h === 'details' ? JSON.stringify(b.details || {}) : b[h])).join(','))].join('\n');
+  res.setHeader('content-type', 'text/csv; charset=utf-8');
+  res.send(csv);
+});
+
 app.get('/api/sheets-links', requireAuth, (req, res) => {
   const base = `${req.protocol}://${req.get('host')}`;
   res.json({
     ok: true,
     contactsCsv: `${base}/sheets/contacts.csv?token=${encodeURIComponent(SHEET_TOKEN)}`,
     messagesCsv: `${base}/sheets/messages.csv?token=${encodeURIComponent(SHEET_TOKEN)}`,
+    bookingsCsv: `${base}/sheets/bookings.csv?token=${encodeURIComponent(SHEET_TOKEN)}`,
     contactsFormula: `=IMPORTDATA("${base}/sheets/contacts.csv?token=${SHEET_TOKEN}")`,
-    messagesFormula: `=IMPORTDATA("${base}/sheets/messages.csv?token=${SHEET_TOKEN}")`
+    messagesFormula: `=IMPORTDATA("${base}/sheets/messages.csv?token=${SHEET_TOKEN}")`,
+    bookingsFormula: `=IMPORTDATA("${base}/sheets/bookings.csv?token=${SHEET_TOKEN}")`
   });
 });
 
@@ -579,6 +607,27 @@ app.put('/api/automations', requireAuth, (req, res) => {
   res.json({ ok: true, automations: db.automations });
 });
 
+
+app.get('/api/bookings', requireAuth, (req, res) => {
+  let bookings = readDb().bookings || [];
+  if (req.query.status) bookings = bookings.filter(b => b.status === req.query.status);
+  if (req.query.type) bookings = bookings.filter(b => String(b.type).toLowerCase().includes(String(req.query.type).toLowerCase()));
+  res.json({ ok: true, bookings });
+});
+app.put('/api/bookings/:id', requireAuth, (req, res) => {
+  const db = readDb();
+  db.bookings = (db.bookings || []).map(b => b.id === req.params.id ? { ...b, ...req.body, updatedAt: now() } : b);
+  writeDb(db);
+  res.json({ ok: true, bookings: db.bookings });
+});
+app.get('/api/bookings.csv', requireAuth, (req, res) => {
+  const rows = readDb().bookings || [];
+  const headers = ['createdAt','type','status','phone','name','date','time','details'];
+  const csv = [headers.join(','), ...rows.map(b => headers.map(h => csvEscape(h === 'details' ? JSON.stringify(b.details || {}) : b[h])).join(','))].join('\n');
+  res.setHeader('content-type', 'text/csv');
+  res.setHeader('content-disposition', 'attachment; filename=bookings.csv');
+  res.send(csv);
+});
 app.get('/api/analytics', requireAuth, (req, res) => {
   const db = readDb();
   res.json({ ok: true, analytics: analytics(db) });

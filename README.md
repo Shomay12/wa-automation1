@@ -225,3 +225,40 @@ POST /api/tasks
   "dueAt": "2026-05-18 11:00"
 }
 ```
+
+## Business type presets
+
+This repo is designed so other people can deploy it and immediately choose their business type. The app then loads matching auto-replies, templates, tags and lead flow.
+
+Included presets:
+
+- Restaurant / Cafe
+- Doctor / Clinic
+- Tutor / Coaching
+- Salon / Spa
+- Real Estate / Property
+- E-commerce / Online Store
+- Freelancer / Service Provider
+
+Dashboard path:
+
+```text
+Settings → Business Preset → Apply Business Preset
+```
+
+API:
+
+```http
+GET /api/presets
+POST /api/presets/apply
+{
+  "preset": "restaurant",
+  "keepExisting": true
+}
+```
+
+Each preset includes welcome messages, keyword replies, and reusable templates. Messages support variables:
+
+```text
+{{name}}, {{phone}}, {{business}}
+```

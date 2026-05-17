@@ -26,6 +26,108 @@ const DB_FILE = path.join(DATA_DIR, 'crm.json');
 fs.mkdirSync(DATA_DIR, { recursive: true });
 fs.mkdirSync(AUTH_DIR, { recursive: true });
 
+
+const BUSINESS_PRESETS = {
+  restaurant: {
+    name: 'Restaurant / Cafe',
+    tags: ['reservation', 'delivery', 'menu', 'catering'],
+    automations: [
+      { id: 'restaurant_welcome', type: 'welcome', enabled: true, message: 'Welcome to {{business}}! 🍽️ Reply MENU for menu, BOOK for table booking, or DELIVERY for home delivery.' },
+      { id: 'restaurant_menu', type: 'keyword', enabled: true, keyword: 'menu', message: 'Here is our menu. Please share what you would like to order, or ask for today’s special.' },
+      { id: 'restaurant_book', type: 'keyword', enabled: true, keyword: 'book', message: 'Sure! Please share date, time, number of guests, and your name for reservation.' },
+      { id: 'restaurant_delivery', type: 'keyword', enabled: true, keyword: 'delivery', message: 'Please share your order, delivery address, and phone number. We will confirm shortly.' }
+    ],
+    templates: [
+      { id: 'restaurant_booking_confirm', name: 'Booking Confirmation', text: 'Hi {{name}}, your table booking is confirmed. Thank you for choosing us!' },
+      { id: 'restaurant_order_followup', name: 'Order Follow-up', text: 'Hi {{name}}, hope you enjoyed your order. Would you like to order again today?' }
+    ]
+  },
+  doctor: {
+    name: 'Doctor / Clinic',
+    tags: ['appointment', 'patient', 'follow-up', 'report'],
+    automations: [
+      { id: 'doctor_welcome', type: 'welcome', enabled: true, message: 'Hello, welcome to {{business}}. Reply APPOINTMENT to book a visit, TIMING for clinic hours, or REPORT for report-related help.' },
+      { id: 'doctor_appointment', type: 'keyword', enabled: true, keyword: 'appointment', message: 'Please share patient name, age, concern, preferred date/time, and contact number.' },
+      { id: 'doctor_timing', type: 'keyword', enabled: true, keyword: 'timing', message: 'Clinic timings are 10 AM–7 PM. Please share your preferred slot.' },
+      { id: 'doctor_emergency', type: 'keyword', enabled: true, keyword: 'emergency', message: 'If this is a medical emergency, please call emergency services immediately. For appointments, share your details here.' }
+    ],
+    templates: [
+      { id: 'doctor_reminder', name: 'Appointment Reminder', text: 'Hi {{name}}, this is a reminder for your clinic appointment. Please arrive 10 minutes early.' },
+      { id: 'doctor_followup', name: 'Patient Follow-up', text: 'Hi {{name}}, checking in after your visit. Please let us know if you need further help.' }
+    ]
+  },
+  tutor: {
+    name: 'Tutor / Coaching',
+    tags: ['student', 'demo', 'fees', 'batch'],
+    automations: [
+      { id: 'tutor_welcome', type: 'welcome', enabled: true, message: 'Hi! Welcome to {{business}}. Reply DEMO for free demo class, FEES for pricing, or BATCH for available batches.' },
+      { id: 'tutor_demo', type: 'keyword', enabled: true, keyword: 'demo', message: 'Sure! Please share student name, class/grade, subject, and preferred demo time.' },
+      { id: 'tutor_fees', type: 'keyword', enabled: true, keyword: 'fees', message: 'Please share class/subject so we can send the right fee details.' },
+      { id: 'tutor_batch', type: 'keyword', enabled: true, keyword: 'batch', message: 'We have weekday and weekend batches. Please share preferred timing.' }
+    ],
+    templates: [
+      { id: 'tutor_demo_reminder', name: 'Demo Reminder', text: 'Hi {{name}}, reminder for your demo class today. Please be available on time.' },
+      { id: 'tutor_admission_followup', name: 'Admission Follow-up', text: 'Hi {{name}}, did you want to continue with admission after the demo class?' }
+    ]
+  },
+  salon: {
+    name: 'Salon / Spa',
+    tags: ['booking', 'package', 'bridal', 'repeat'],
+    automations: [
+      { id: 'salon_welcome', type: 'welcome', enabled: true, message: 'Welcome to {{business}} 💇 Reply BOOK for appointment, PRICE for services, or BRIDAL for bridal packages.' },
+      { id: 'salon_book', type: 'keyword', enabled: true, keyword: 'book', message: 'Please share service, preferred date/time, and your name. We will confirm your slot.' },
+      { id: 'salon_price', type: 'keyword', enabled: true, keyword: 'price', message: 'Please tell us the service you want — haircut, facial, spa, bridal, etc. We will share pricing.' },
+      { id: 'salon_bridal', type: 'keyword', enabled: true, keyword: 'bridal', message: 'Congratulations! Please share wedding date, location, and services needed for bridal package details.' }
+    ],
+    templates: [
+      { id: 'salon_appointment_reminder', name: 'Appointment Reminder', text: 'Hi {{name}}, reminder for your salon appointment today.' },
+      { id: 'salon_revisit', name: 'Revisit Offer', text: 'Hi {{name}}, we have a special offer for your next visit. Would you like to book?' }
+    ]
+  },
+  realestate: {
+    name: 'Real Estate / Property',
+    tags: ['buyer', 'seller', 'rent', 'site-visit'],
+    automations: [
+      { id: 'realestate_welcome', type: 'welcome', enabled: true, message: 'Welcome to {{business}}. Reply BUY, RENT, SELL, or VISIT and our property advisor will help you.' },
+      { id: 'realestate_buy', type: 'keyword', enabled: true, keyword: 'buy', message: 'Please share budget, preferred location, property type, and timeline.' },
+      { id: 'realestate_rent', type: 'keyword', enabled: true, keyword: 'rent', message: 'Please share location, budget, family/bachelor preference, and move-in date.' },
+      { id: 'realestate_visit', type: 'keyword', enabled: true, keyword: 'visit', message: 'Please share your preferred date/time for site visit and property/location interest.' }
+    ],
+    templates: [
+      { id: 'realestate_site_visit', name: 'Site Visit Reminder', text: 'Hi {{name}}, reminder for your property site visit. Our advisor will contact you shortly.' },
+      { id: 'realestate_new_property', name: 'New Property Alert', text: 'Hi {{name}}, we found a property matching your requirement. Would you like details?' }
+    ]
+  },
+  ecommerce: {
+    name: 'E-commerce / Online Store',
+    tags: ['order', 'support', 'cod', 'repeat'],
+    automations: [
+      { id: 'ecommerce_welcome', type: 'welcome', enabled: true, message: 'Welcome to {{business}} 🛒 Reply CATALOG for products, ORDER for order help, or SUPPORT for assistance.' },
+      { id: 'ecommerce_catalog', type: 'keyword', enabled: true, keyword: 'catalog', message: 'Please tell us what product category you are looking for and we will share options.' },
+      { id: 'ecommerce_order', type: 'keyword', enabled: true, keyword: 'order', message: 'Please share your order ID or product name. We will help you shortly.' },
+      { id: 'ecommerce_support', type: 'keyword', enabled: true, keyword: 'support', message: 'Please describe your issue with order ID/photo if available. Our team will reply soon.' }
+    ],
+    templates: [
+      { id: 'ecommerce_order_confirm', name: 'Order Confirmation', text: 'Hi {{name}}, your order is confirmed. We will update you with shipping details soon.' },
+      { id: 'ecommerce_repeat_offer', name: 'Repeat Offer', text: 'Hi {{name}}, we have a special offer for returning customers today.' }
+    ]
+  },
+  freelancer: {
+    name: 'Freelancer / Service Provider',
+    tags: ['lead', 'proposal', 'client', 'follow-up'],
+    automations: [
+      { id: 'freelancer_welcome', type: 'welcome', enabled: true, message: 'Hi! Thanks for contacting {{business}}. Reply SERVICE for services, PRICE for pricing, or CALL to schedule a discussion.' },
+      { id: 'freelancer_service', type: 'keyword', enabled: true, keyword: 'service', message: 'Please share what service you need, your goal, budget, and deadline.' },
+      { id: 'freelancer_price', type: 'keyword', enabled: true, keyword: 'price', message: 'Pricing depends on scope. Please share requirements and we will send an estimate.' },
+      { id: 'freelancer_call', type: 'keyword', enabled: true, keyword: 'call', message: 'Sure, please share your preferred time for a quick call.' }
+    ],
+    templates: [
+      { id: 'freelancer_proposal_followup', name: 'Proposal Follow-up', text: 'Hi {{name}}, following up on the proposal. Would you like to proceed?' },
+      { id: 'freelancer_project_update', name: 'Project Update', text: 'Hi {{name}}, quick update on your project: ' }
+    ]
+  }
+};
+
 const defaultDb = () => ({
   contacts: {},
   messages: [],
@@ -91,7 +193,9 @@ function addMessage(message) {
 function sleep(ms) { return new Promise(resolve => setTimeout(resolve, ms)); }
 function id(prefix='id') { return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2,8)}`; }
 function renderTemplate(text, contact = {}) {
-  return String(text || '').replace(/{{\s*(\w+)\s*}}/g, (_, key) => contact[key] || contact.phone || '');
+  const db = readDb();
+  const business = db.settings?.businessName || BUSINESS_NAME;
+  return String(text || '').replace(/{{\s*(\w+)\s*}}/g, (_, key) => key === 'business' ? business : (contact[key] || contact.phone || ''));
 }
 function analytics(db) {
   const contacts = Object.values(db.contacts);
@@ -261,6 +365,20 @@ app.put('/api/automations', requireAuth, (req, res) => {
 app.get('/api/analytics', requireAuth, (req, res) => {
   const db = readDb();
   res.json({ ok: true, analytics: analytics(db) });
+});
+
+app.get('/api/presets', requireAuth, (req, res) => res.json({ ok: true, presets: Object.entries(BUSINESS_PRESETS).map(([id, p]) => ({ id, name: p.name, tags: p.tags })) }));
+app.post('/api/presets/apply', requireAuth, (req, res) => {
+  const presetId = req.body.preset || req.body.id;
+  const preset = BUSINESS_PRESETS[presetId];
+  if (!preset) return res.status(404).json({ ok: false, error: 'Preset not found' });
+  const db = readDb();
+  const keepExisting = req.body.keepExisting !== false;
+  db.automations = keepExisting ? [...preset.automations, ...db.automations.filter(a => !preset.automations.some(p => p.id === a.id))] : preset.automations;
+  db.templates = keepExisting ? [...preset.templates, ...db.templates.filter(t => !preset.templates.some(p => p.id === t.id))] : preset.templates;
+  db.settings = { ...db.settings, businessType: presetId, businessTypeName: preset.name };
+  writeDb(db);
+  res.json({ ok: true, preset: { id: presetId, name: preset.name }, automations: db.automations, templates: db.templates });
 });
 app.get('/api/templates', requireAuth, (req, res) => res.json({ ok: true, templates: readDb().templates }));
 app.post('/api/templates', requireAuth, (req, res) => {

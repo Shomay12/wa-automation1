@@ -231,13 +231,13 @@ async function sendText(to, message) {
   return { to: target, id: result?.key?.id };
 }
 
-async function runAutomations(jid, text) {
+async function runAutomations(jid, text, previousContact = null) {
   const db = readDb();
-  const contact = db.contacts[jid] || {};
+  const contact = previousContact || db.contacts[jid] || {};
   const lower = text.toLowerCase();
 
   for (const rule of db.automations.filter(r => r.enabled)) {
-    if (rule.type === 'welcome' && !contact.welcomedAt && !contact.lastDirection) {
+    if (rule.type === 'welcome' && !contact.welcomedAt) {
       await sendText(jid, rule.message);
       upsertContact(jid, { welcomedAt: now() });
       return;
@@ -285,9 +285,10 @@ async function startWhatsApp() {
       const text = m.message?.conversation || m.message?.extendedTextMessage?.text || m.message?.imageMessage?.caption || '';
       if (!remoteJid || !text) continue;
       const fromMe = !!m.key?.fromMe;
+      const existingContact = readDb().contacts[remoteJid] || {};
       upsertContact(remoteJid, { lastMessage: text, lastDirection: fromMe ? 'outbound' : 'inbound' });
       addMessage({ id: m.key?.id, jid: remoteJid, phone: cleanPhone(remoteJid), fromMe, text, type: 'text' });
-      if (!fromMe) runAutomations(remoteJid, text).catch(err => { lastError = err.message; });
+      if (!fromMe) runAutomations(remoteJid, text, existingContact).catch(err => { lastError = err.message; });
     }
   });
 }

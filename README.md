@@ -310,3 +310,36 @@ API:
 ```http
 GET /api/flows
 ```
+
+## Google Sheets OAuth - Pro integration
+
+This is the professional method used by SaaS apps.
+
+User flow:
+
+1. User opens dashboard.
+2. Goes to **Settings → Google Sheets OAuth - Pro**.
+3. Clicks **Connect Google Sheets**.
+4. Logs into Google and allows Sheets access.
+5. App creates a spreadsheet named `WP Automation by Ritik CRM` with `Contacts` and `Messages` tabs.
+6. New data can be synced with **Sync Now** and future contact/message events can be pushed.
+
+Required env variables:
+
+```text
+GOOGLE_CLIENT_ID=your-google-oauth-client-id
+GOOGLE_CLIENT_SECRET=your-google-oauth-client-secret
+GOOGLE_REDIRECT_URI=https://your-hostinger-domain.com/oauth/google/callback
+```
+
+Google Cloud setup:
+
+1. Create Google Cloud project.
+2. Enable **Google Sheets API**.
+3. OAuth consent screen → External or Internal.
+4. Create OAuth Client ID → Web application.
+5. Add authorized redirect URI:
+   `https://your-hostinger-domain.com/oauth/google/callback`
+6. Put client ID/secret in Hostinger env.
+
+For public users, Google may require OAuth app verification. Keep the Easy Link method for beginners and OAuth for pro users.
